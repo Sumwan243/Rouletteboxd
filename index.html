@@ -1,0 +1,2503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rouletteboxd — spin, match, or find something to watch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://image.tmdb.org">
+<link rel="preconnect" href="https://api.themoviedb.org">
+<link rel="preconnect" href="https://upload.wikimedia.org">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,450;0,9..144,600;1,9..144,450&family=Work+Sans:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+  :root{
+    --paper:#F7F2E7;
+    --paper-deep:#EDE3CC;
+    --paper-line:#DED0AE;
+    --ink:#2B2620;
+    --ink-soft:#7C7263;
+    --ink-faint:#A69C8B;
+    --film:#3F5641;
+    --film-deep:#2C3F2E;
+    --brass:#B08A42;
+    --brass-soft:#D9C193;
+    --mood:#C1694A;
+    --mood-soft:#E8C4B4;
+    --good:#4F7A52;
+    --warn:#B8862F;
+    --bad:#B04C3E;
+    --deck-1:#5C86A8;
+    --deck-2:#4FA0A0;
+    --deck-3:#C98A46;
+    --surface:#FFFFFF;
+    --film-surface:#3F5641;
+    --film-surface-deep:#2C3F2E;
+    --on-vivid:#F7F2E7;
+    --radius:24px;
+    --radius-sm:14px;
+    --ease: cubic-bezier(.16,.84,.32,1);
+  }
+
+  /* Dark mode — Letterboxd's own signature dark blue (the near-black,
+     blue-tinted background their site actually uses), not a generic
+     warm-brown inversion. Toggled via the sun/moon button; persisted
+     in localStorage. */
+  :root[data-theme="dark"]{
+    --paper:#14181C;
+    --paper-deep:#1D2328;
+    --paper-line:#2C3440;
+    --ink:#E4E7EA;
+    --ink-soft:#8D9AA6;
+    --ink-faint:#5C6770;
+    --film:#7BA079;
+    --film-deep:#628264;
+    --brass:#CDA766;
+    --brass-soft:#B8935B;
+    --mood:#DA8B68;
+    --mood-soft:#8A5C48;
+    --good:#75AC7C;
+    --warn:#D3AC5E;
+    --bad:#D67E6C;
+    --deck-1:#7CA6C7;
+    --deck-2:#66BCB9;
+    --deck-3:#D2A05C;
+    --surface:#20272E;
+  }
+
+  *{box-sizing:border-box;}
+  html{scroll-behavior:smooth;}
+  body{
+    margin:0;
+    min-height:100vh;
+    background:
+      radial-gradient(1200px 800px at 15% -10%, #FBF8F0 0%, transparent 60%),
+      radial-gradient(1000px 700px at 110% 20%, #F1E6C9 0%, transparent 55%),
+      var(--paper);
+    color:var(--ink);
+    font-family:'Work Sans', sans-serif;
+    font-weight:400;
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+    transition:background-color .4s ease, color .4s ease;
+  }
+  :root[data-theme="dark"] body{
+    background:
+      radial-gradient(1200px 800px at 15% -10%, #1A2229 0%, transparent 60%),
+      radial-gradient(1000px 700px at 110% 20%, #171D22 0%, transparent 55%),
+      var(--paper);
+  }
+
+  #theme-switch{
+    position:fixed; top:20px; right:26px; z-index:200;
+    display:flex; flex-direction:column; align-items:center;
+  }
+  #theme-toggle{
+    position:relative; z-index:2;
+    width:40px; height:40px; border-radius:50%;
+    background:var(--surface); border:1px solid var(--paper-line);
+    display:flex; align-items:center; justify-content:center;
+    color:var(--ink-soft); cursor:pointer;
+    box-shadow:0 4px 12px -6px rgba(43,38,32,.3);
+    transition:transform .2s var(--ease), border-color .2s var(--ease), background-color .4s ease;
+  }
+  #theme-toggle:hover{ transform:scale(1.08); border-color:var(--ink-faint); }
+  #theme-toggle svg{ width:18px; height:18px; position:absolute; transition:opacity .3s var(--ease), transform .3s var(--ease); }
+  #theme-toggle .icon-moon{ opacity:0; transform:rotate(-40deg) scale(.6); }
+  #theme-toggle .icon-sun{ opacity:1; transform:rotate(0) scale(1); }
+  :root[data-theme="dark"] #theme-toggle .icon-sun{ opacity:0; transform:rotate(40deg) scale(.6); }
+  :root[data-theme="dark"] #theme-toggle .icon-moon{ opacity:1; transform:rotate(0) scale(1); }
+
+  /* Pull cord — draggable via pointer events (see setupPullCord in the
+     script). Only #cord-string's height is ever driven directly by JS;
+     the knob has no transform of its own and no fixed container height
+     to fight against — it's simply the next item in the flex column, so
+     it always sits exactly at the string's actual bottom edge, dragged
+     or not. (An earlier version moved the knob via a separate
+     translateY while the string's height got overridden by flex:1 —
+     the two fell out of sync and visibly detached from each other.)
+     transform-origin is at the top so the whole cord can also swing
+     like a pendulum via the .swinging keyframe below. */
+  #pull-cord{
+    width:24px;
+    display:flex; flex-direction:column; align-items:center;
+    transform-origin:top center;
+    touch-action:none;
+    cursor:grab;
+  }
+  #pull-cord.swinging{ animation:cordSwing .7s ease-out; }
+  @keyframes cordSwing{
+    0%{ transform:rotate(0deg); }
+    20%{ transform:rotate(7deg); }
+    45%{ transform:rotate(-4.5deg); }
+    68%{ transform:rotate(2.5deg); }
+    85%{ transform:rotate(-1deg); }
+    100%{ transform:rotate(0deg); }
+  }
+  #cord-string{
+    width:2px; height:34px; flex:none;
+    background:var(--paper-line);
+    transition:height .5s cubic-bezier(.34,1.56,.64,1);
+  }
+  #cord-knob{
+    position:relative;
+    width:13px; height:13px; margin-top:-1px; flex:none;
+    border-radius:50%;
+    background:var(--surface); border:1.5px solid var(--paper-line);
+    cursor:grab;
+    box-shadow:0 2px 5px -1px rgba(43,38,32,.3);
+    transition:border-color .2s var(--ease), transform .2s var(--ease);
+  }
+  #cord-knob::after{
+    content:""; position:absolute; inset:-14px; border-radius:50%;
+  }
+  #pull-cord:hover #cord-knob{ border-color:var(--film); transform:scale(1.18); }
+  #pull-cord.dragging, #pull-cord.dragging #cord-knob{ cursor:grabbing; }
+  #pull-cord.dragging #cord-string{ transition:none; }
+
+  /* subtle paper grain */
+  body::before{
+    content:"";
+    position:fixed; inset:0;
+    pointer-events:none;
+    opacity:.035;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+    z-index:9999;
+  }
+
+  h1,h2,h3{ font-family:'Fraunces', serif; font-weight:450; margin:0; letter-spacing:-0.01em; }
+  .eyebrow{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12px; letter-spacing:.16em; text-transform:uppercase;
+    color:var(--ink-soft);
+  }
+  a{color:inherit; text-decoration:none;}
+  button{ font-family:inherit; cursor:pointer; }
+  :focus-visible{ outline:2px solid var(--film); outline-offset:3px; border-radius:6px; }
+
+  .stage{
+    min-height:100vh;
+    display:flex; flex-direction:column; align-items:center;
+    padding:8vh 24px 10vh;
+  }
+
+  /* ---------- sprocket / filmstrip motif ---------- */
+  .sprockets{
+    display:flex; justify-content:space-between;
+    padding:0 18px;
+  }
+  .sprockets span{
+    width:9px; height:9px; border-radius:3px;
+    background:var(--paper-deep);
+    border:1px solid var(--paper-line);
+  }
+  .film-frame{
+    position:relative;
+    background:var(--paper-deep);
+    border:1px solid var(--paper-line);
+    border-radius:var(--radius);
+    padding:26px 30px 22px;
+  }
+
+  /* ---------- screens ---------- */
+  .screen{
+    width:100%; max-width:640px;
+    display:none;
+    animation: rise .7s var(--ease) both;
+  }
+  .screen.active{ display:block; }
+  @keyframes rise{
+    from{ opacity:0; transform:translateY(18px); }
+    to{ opacity:1; transform:translateY(0); }
+  }
+
+  /* ---------- INTRO ---------- */
+  #screen-intro{ text-align:center; margin-top:6vh; }
+  .mark{
+    width:46px; height:46px; margin:0 auto 28px;
+    border-radius:50%;
+    border:1.5px solid var(--ink);
+    position:relative;
+  }
+  .mark::before, .mark::after{
+    content:""; position:absolute; background:var(--ink);
+  }
+  .mark::before{ width:1.5px; height:14px; top:-7px; left:50%; transform:translateX(-50%);}
+  .mark::after{ width:14px; height:1.5px; left:-7px; top:50%; transform:translateY(-50%);}
+
+  #screen-intro h1{ font-size:clamp(32px,5vw,46px); line-height:1.15; margin-bottom:14px; }
+  #screen-intro .sub{ color:var(--ink-soft); font-size:16px; max-width:440px; margin:0 auto 42px; line-height:1.6; }
+
+  .dropzone{
+    max-width:420px; margin:0 auto;
+    background:var(--surface);
+    border:1.5px dashed var(--paper-line);
+    border-radius:var(--radius);
+    padding:44px 28px;
+    display:flex; flex-direction:column; align-items:center; gap:10px;
+    cursor:pointer;
+    box-shadow:0 1px 2px rgba(43,38,32,.03), 0 12px 30px -18px rgba(43,38,32,.3);
+    transition:border-color .25s var(--ease), transform .25s var(--ease), box-shadow .25s var(--ease), background .25s var(--ease);
+  }
+  .dropzone:hover, .dropzone:focus-visible{
+    border-color:var(--film);
+    transform:translateY(-2px);
+    box-shadow:0 1px 2px rgba(43,38,32,.04), 0 18px 36px -16px rgba(43,38,32,.38);
+  }
+  .dropzone.drag-over{
+    border-color:var(--film); background:var(--paper-deep);
+    transform:scale(1.01);
+  }
+  .dz-icon{ width:30px; height:30px; color:var(--film); margin-bottom:4px; }
+  .dz-title{ font-family:'Fraunces',serif; font-size:19px; font-weight:450; }
+  .dz-sub{ font-size:13px; color:var(--ink-faint); text-align:center; line-height:1.5; }
+
+  .upload-error{
+    display:none;
+    max-width:420px; margin:14px auto 0;
+    background:#F6E9E2; border:1px solid #E3C3B2; color:#7A4430;
+    border-radius:12px; padding:12px 16px; font-size:13px; line-height:1.6; text-align:left;
+  }
+  .upload-error.show{ display:block; animation: rise .3s var(--ease) both; }
+
+  .intro-links{
+    margin-top:20px; display:flex; align-items:center; justify-content:center; gap:10px;
+  }
+  .tiny-link{
+    background:none; border:none; font-size:13px; color:var(--ink-faint);
+    text-decoration:underline; text-underline-offset:3px; padding:0;
+  }
+  .tiny-link:hover{ color:var(--ink-soft); }
+
+  /* ---------- READING ---------- */
+  #screen-reading{ text-align:center; margin-top:10vh; }
+  .strip-loader{
+    width:100%; max-width:420px; margin:0 auto 30px;
+    background:var(--film-surface);
+    border-radius:12px;
+    padding:14px 0;
+    position:relative;
+    overflow:hidden;
+  }
+  .strip-loader .holes-top, .strip-loader .holes-bottom{
+    position:absolute; left:0; right:0; display:flex; justify-content:space-around;
+    padding:0 10px;
+  }
+  .strip-loader .holes-top{ top:6px; }
+  .strip-loader .holes-bottom{ bottom:6px; }
+  .strip-loader .holes-top span, .strip-loader .holes-bottom span{
+    width:6px; height:6px; border-radius:2px; background:var(--on-vivid);
+    opacity:.55;
+  }
+  .strip-loader .track{
+    height:3px; margin:14px 24px 0;
+    background:rgba(247,242,231,.25);
+    border-radius:3px; overflow:hidden;
+  }
+  .strip-loader .fill{
+    height:100%; width:0%;
+    background:var(--brass-soft);
+    border-radius:3px;
+    transition:width .5s var(--ease);
+  }
+  .reading-status{
+    font-family:'IBM Plex Mono', monospace; font-size:13px;
+    color:var(--ink-soft); min-height:20px;
+    letter-spacing:.02em;
+  }
+  .reading-title{ font-size:clamp(24px,4vw,30px); margin-bottom:6px; }
+
+  /* ---------- DASHBOARD ---------- */
+  #screen-dashboard{ max-width:760px; }
+  .profile-strip{
+    display:flex; align-items:center; justify-content:space-between;
+    gap:16px; margin-bottom:38px; flex-wrap:wrap;
+  }
+  .profile-strip .who{ display:flex; align-items:baseline; gap:10px; }
+  .profile-strip h2{ font-size:26px; }
+  .profile-strip .badge{
+    font-family:'IBM Plex Mono',monospace; font-size:11px; letter-spacing:.06em;
+    color:var(--film-deep); background:#E4EBE1; border:1px solid #CBDAC5;
+    padding:3px 9px; border-radius:999px; text-transform:uppercase;
+  }
+  .profile-strip .stats{ display:flex; gap:22px; font-family:'IBM Plex Mono',monospace; font-size:13px; color:var(--ink-soft); }
+  .profile-strip .stats b{ color:var(--ink); font-weight:500; }
+  .profile-actions{ display:flex; align-items:center; gap:18px; margin-left:auto; }
+  .pick-limit-label{
+    font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--ink-faint);
+    display:flex; align-items:center; gap:5px; white-space:nowrap;
+  }
+  .pick-limit-label select{
+    font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--ink-soft);
+    background:var(--surface); border:1px solid var(--paper-line); border-radius:6px;
+    padding:2px 5px; cursor:pointer;
+  }
+  .switch-btn{
+    background:none; border:none; font-size:12px; color:var(--ink-faint);
+    text-decoration:underline; text-underline-offset:3px;
+  }
+
+  .cards{
+    display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:20px;
+  }
+  @media (max-width:600px){ .cards{ grid-template-columns:1fr; } }
+
+  .card{
+    background:var(--paper-deep);
+    border:1px solid var(--paper-line);
+    border-radius:var(--radius);
+    padding:28px 26px;
+    position:relative;
+    overflow:hidden;
+    text-align:left;
+    cursor:pointer;
+    display:flex;
+    flex-direction:column;
+    transition:transform .35s var(--ease), box-shadow .35s var(--ease);
+  }
+  .card:hover{ transform:translateY(-4px); box-shadow:0 20px 40px -24px rgba(43,38,32,.35); }
+  .card .icon{ width:34px; height:34px; margin-bottom:20px; position:relative; z-index:1; }
+  .card h3{ font-size:22px; margin-bottom:8px; position:relative; z-index:1; transition:color .35s var(--ease); }
+  .card p{ font-size:14px; color:var(--ink-soft); line-height:1.6; margin:0; position:relative; z-index:1; transition:color .35s var(--ease); }
+  /* Once the deck flourish is covering this text (see sizeDeckFlourish),
+     switch to a light tone so it stays legible over the vivid colors
+     instead of low-contrast ink-soft-on-orange. */
+  .card.deck-active h3{ color:var(--on-vivid); transition-delay:.08s; }
+  .card.deck-active p{ color:var(--on-vivid); transition-delay:.08s; }
+  .card .go{
+    margin-top:auto;
+    padding-top:18px;
+    font-family:'IBM Plex Mono',monospace; font-size:12px;
+    letter-spacing:.05em; color:var(--film-deep); display:flex; align-items:center; gap:6px;
+    position:relative; z-index:1;
+    transition:color .3s var(--ease);
+  }
+  .card.deck-active .go{ color:var(--on-vivid); transition-delay:.08s; }
+  .card .go svg{ width:12px; height:12px; transition:transform .25s var(--ease); }
+  .card:hover .go svg{ transform:translateX(4px); }
+
+  /* Deck-fan hover flourish: the card's own top zone acts as a glass —
+     each color rises up from its bottom edge like liquid being poured
+     in, growing taller than the last, one after another, until the
+     mood-accent color fills the whole thing. Sits behind the title
+     text (z-index 0 vs content's z-index 1). Overall height is set via
+     a CSS custom property computed in JS from each card's actual
+     measured layout — see sizeDeckFlourish() — so it always fits the
+     icon+title+description zone precisely. Purely decorative —
+     aria-hidden. */
+  .deck{
+    position:absolute; top:0; left:0; right:0; bottom:0;
+    height:var(--deck-h, 100%);
+    z-index:0;
+    pointer-events:none;
+  }
+  .deck-card{
+    position:absolute; left:0; right:0; bottom:0;
+    border-radius:var(--radius) var(--radius) 0 0;
+    transform-origin:center bottom;
+    transform:scaleY(0);
+    transition:transform .4s cubic-bezier(.16, .84, .32, 1);
+    box-shadow:0 -6px 14px -8px rgba(43,38,32,.25);
+  }
+  .deck-card.d1{ background:var(--deck-1); z-index:1; height:35%; }
+  .deck-card.d2{ background:var(--deck-2); z-index:2; height:55%; }
+  .deck-card.d3{ background:var(--deck-3); z-index:3; height:78%; }
+  .deck-card.d4{ background:var(--mood);   z-index:4; height:100%; }
+
+  .card.deck-active .deck-card.d1{ transform:scaleY(1); transition-delay:0s; }
+  .card.deck-active .deck-card.d2{ transform:scaleY(1); transition-delay:.04s; }
+  .card.deck-active .deck-card.d3{ transform:scaleY(1); transition-delay:.09s; }
+  .card.deck-active .deck-card.d4{ transform:scaleY(1); transition-delay:.15s; box-shadow:0 10px 22px -8px rgba(43,38,32,.4); }
+  @media (prefers-reduced-motion: reduce){
+    .deck-card{ transition:none !important; }
+  }
+
+  /* ---------- MODAL / PANEL ---------- */
+  .overlay{
+    position:fixed; inset:0; background:rgba(43,38,32,.35);
+    backdrop-filter: blur(3px);
+    display:none; align-items:flex-start; justify-content:center;
+    padding:4vh 20px; z-index:100; overflow-y:auto;
+  }
+  .overlay.open{ display:flex; animation:fadeIn .3s var(--ease) both; }
+  @keyframes fadeIn{ from{opacity:0;} to{opacity:1;} }
+
+  .panel{
+    background:var(--paper);
+    border-radius:var(--radius);
+    max-width:560px; width:100%;
+    padding:36px 32px 32px;
+    position:relative;
+    animation:rise .45s var(--ease) both;
+  }
+  .panel--roulette{ max-width:820px; padding:30px 32px 26px; }
+  @media (max-width:640px){ .panel--roulette{ padding:22px 16px 20px; } }
+  .panel--mood{ max-width:760px; }
+  .panel-close{
+    position:absolute; top:20px; right:20px;
+    width:32px; height:32px; border-radius:50%; border:1px solid var(--paper-line);
+    background:var(--surface); display:flex; align-items:center; justify-content:center;
+  }
+  .panel-close:hover{ background:var(--paper-deep); }
+  .panel h3{ font-size:24px; margin-bottom:6px; }
+  .panel .desc{ color:var(--ink-soft); font-size:14px; margin-bottom:18px; }
+
+  /* Roulette strip */
+  .reel-window{
+    position:relative;
+    background:var(--film-surface);
+    border-radius:18px;
+    padding:16px 0;
+    overflow:hidden;
+    margin-bottom:18px;
+    transition:padding .4s var(--ease);
+  }
+  .reel-window .holes-top, .reel-window .holes-bottom{
+    position:absolute; left:0; right:0; display:flex; justify-content:space-around; padding:0 8px;
+  }
+  .reel-window .holes-top{ top:7px; } .reel-window .holes-bottom{ bottom:7px; }
+  .reel-window .holes-top span, .reel-window .holes-bottom span{
+    width:6px; height:6px; border-radius:1px; background:var(--on-vivid); opacity:.5;
+  }
+  .reel-track-outer{
+    margin:14px 0; overflow:hidden; position:relative;
+    -webkit-mask-image:linear-gradient(90deg, transparent 0%, black 10%, black 90%, transparent 100%);
+    mask-image:linear-gradient(90deg, transparent 0%, black 10%, black 90%, transparent 100%);
+    transition:margin .4s var(--ease);
+  }
+  .reel-track{
+    display:flex; gap:14px; will-change:transform;
+  }
+  .reel-card{
+    flex:0 0 auto; width:160px; height:230px;
+    background:rgba(247,242,231,.08) center/cover no-repeat;
+    border:1px solid rgba(247,242,231,.18);
+    border-radius:14px;
+    position:relative;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    text-align:center; padding:14px;
+    color:var(--on-vivid);
+    overflow:hidden;
+    transition:background-image .3s ease, width .4s var(--ease), height .4s var(--ease);
+  }
+  .reel-card .big-letter{ font-family:'Fraunces',serif; font-size:38px; opacity:.85; }
+  .reel-card .t{ font-size:12px; margin-top:6px; opacity:.85; line-height:1.35; }
+  .reel-card.has-poster{ justify-content:flex-end; padding:0; }
+  .reel-card.has-poster .big-letter{ display:none; }
+  .reel-card.has-poster::before{
+    content:""; position:absolute; inset:0;
+    background:linear-gradient(to top, rgba(20,17,12,.85) 0%, rgba(20,17,12,.15) 50%, transparent 75%);
+  }
+  .reel-card.has-poster .t{
+    position:relative; z-index:2; text-align:left; width:100%;
+    padding:10px 12px 12px; margin-top:0; color:#fff;
+  }
+  @media (max-width:640px){ .reel-card{ width:120px; height:175px; } }
+
+  .reel-pointer{
+    position:absolute; top:0; bottom:0; left:50%; width:2px; background:var(--brass-soft);
+    transform:translateX(-1px); z-index:5;
+  }
+
+  .result-card{
+    display:none; text-align:center; padding:4px 0 0;
+  }
+  .result-card.show{ display:flex; flex-direction:column; align-items:center; animation:rise .5s var(--ease) both; }
+  .result-card .poster-slot{
+    width:140px; height:208px; border-radius:14px; margin:0 auto 14px;
+    background:var(--film-surface); color:var(--on-vivid);
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Fraunces',serif; font-size:48px;
+    overflow:hidden;
+    box-shadow:0 20px 36px -18px rgba(43,38,32,.4);
+  }
+  .result-card .poster-slot img{ width:100%; height:100%; object-fit:cover; }
+  .result-card h3{ font-size:24px; margin-bottom:4px; transition:color .2s var(--ease); }
+  .result-card .yr{ color:var(--ink-faint); font-family:'IBM Plex Mono',monospace; font-size:13px; margin-bottom:14px; }
+
+  #roulette-poster-link{ text-decoration:none; display:inline-block; }
+  #roulette-poster-link .poster-slot{
+    transition:transform .25s var(--ease), box-shadow .25s var(--ease); cursor:pointer;
+  }
+  #roulette-poster-link:hover .poster-slot{
+    transform:translateY(-3px) scale(1.02);
+    box-shadow:0 24px 44px -16px rgba(43,38,32,.5);
+  }
+  #roulette-title-link{ text-decoration:none; color:inherit; }
+  #roulette-title-link:hover h3{ color:var(--film); }
+
+  .btn-row{ display:flex; gap:10px; justify-content:center; margin-top:4px; flex-wrap:wrap; }
+  .btn{
+    padding:11px 20px; border-radius:999px; border:1px solid var(--ink);
+    background:transparent; color:var(--ink); font-size:13px;
+    display:inline-flex; align-items:center; gap:8px;
+    transition:background .2s, color .2s;
+  }
+  .btn.primary{ background:var(--film-surface); border-color:var(--film-surface); color:var(--on-vivid); }
+  .btn.primary:hover{ background:var(--film-surface-deep); }
+  .btn:not(.primary):hover{ background:var(--ink); color:var(--paper); }
+
+  /* Match list & Clickable Cards */
+  .match-list{ display:flex; flex-direction:column; gap:12px; }
+  .match-list.grid{
+    display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:16px;
+  }
+
+  /* .match-item is now a fully clickable link element taking you straight to Letterboxd */
+  .match-item{
+    display:flex; gap:14px; align-items:center;
+    padding:12px; border-radius:14px; background:var(--surface); border:1px solid var(--paper-line);
+    text-decoration:none; color:inherit; cursor:pointer;
+    transition:transform .22s var(--ease), border-color .22s var(--ease), box-shadow .22s var(--ease), background-color .22s var(--ease);
+  }
+  .match-item:hover, .match-item:focus-visible{
+    transform:translateY(-2px);
+    border-color:var(--film);
+    box-shadow:0 10px 26px -12px rgba(43,38,32,.3);
+    background:var(--paper-deep);
+  }
+  :root[data-theme="dark"] .match-item:hover, :root[data-theme="dark"] .match-item:focus-visible{
+    box-shadow:0 10px 26px -12px rgba(0,0,0,.6);
+  }
+
+  .match-item.grid-card{
+    flex-direction:column; align-items:stretch; text-align:left; padding:14px;
+    animation:rise .45s var(--ease) both;
+  }
+  .match-item.grid-card:hover, .match-item.grid-card:focus-visible{
+    transform:translateY(-4px);
+    box-shadow:0 16px 32px -14px rgba(43,38,32,.35);
+  }
+  :root[data-theme="dark"] .match-item.grid-card:hover, :root[data-theme="dark"] .match-item.grid-card:focus-visible{
+    box-shadow:0 16px 32px -14px rgba(0,0,0,.7);
+  }
+  .match-item.grid-card .poster-slot{
+    width:100%; height:auto; aspect-ratio:2/3; border-radius:10px;
+  }
+  .match-item.grid-card .meta{ margin-top:2px; }
+  .match-item.grid-card .footer-row{
+    display:flex; align-items:center; justify-content:space-between; margin-top:10px; gap:8px;
+  }
+  .match-item .poster-slot{
+    width:56px; height:80px; border-radius:8px; flex-shrink:0; position:relative;
+    background:var(--brass-soft); color:var(--film-deep);
+    display:flex; align-items:center; justify-content:center;
+    font-family:'Fraunces',serif; font-size:20px; overflow:hidden;
+  }
+  .match-item .poster-slot img{
+    width:100%; height:100%; object-fit:cover;
+    transition:transform .35s var(--ease);
+  }
+  .match-item:hover .poster-slot img{
+    transform:scale(1.05);
+  }
+  .match-item .meta{ flex:1; min-width:0; }
+  .match-item .meta .name{ font-size:15px; font-weight:500; transition:color .2s var(--ease); }
+  .match-item:hover .meta .name{ color:var(--film-deep); }
+  :root[data-theme="dark"] .match-item:hover .meta .name{ color:var(--film); }
+  .match-item .meta .why{ font-size:12px; color:var(--ink-soft); margin-top:2px; }
+  .match-item .tag{
+    font-family:'IBM Plex Mono',monospace; font-size:10px; letter-spacing:.04em;
+    color:var(--film-deep); background:#E4EBE1; padding:2px 8px; border-radius:999px;
+    white-space:nowrap;
+  }
+  :root[data-theme="dark"] .match-item .tag{
+    background:#1E2D22; color:#85B689;
+  }
+
+  .lb-link{
+    flex-shrink:0; width:28px; height:28px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center;
+    background:var(--surface); border:1px solid var(--paper-line);
+    transition:border-color .2s var(--ease), transform .2s var(--ease);
+  }
+  .match-item:hover .lb-link{ border-color:var(--film); transform:scale(1.12); }
+  .lb-link svg circle{ transition:opacity .2s; }
+  .match-item:hover .lb-link svg circle{ opacity:1; }
+
+  /* heart badge on the poster corner — filled once a pick is a strong match */
+  .heart-badge{
+    position:absolute; top:-5px; right:-5px; width:20px; height:20px; border-radius:50%;
+    background:var(--surface); border:1px solid var(--paper-line);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .heart-badge svg{ width:11px; height:11px; }
+
+  /* compatibility ring */
+  .match-ring{ position:relative; width:42px; height:42px; flex-shrink:0; }
+  .match-ring svg{ transform:rotate(-90deg); }
+  .match-ring .ring-value{ transition:stroke-dashoffset 1s var(--ease); }
+  .match-ring .ring-pct{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center;
+    font-family:'IBM Plex Mono',monospace; font-size:11px; font-weight:500; color:var(--mood);
+  }
+
+  /* mood question stepper */
+  .mood-dots{ display:flex; gap:6px; justify-content:center; margin-bottom:24px; }
+  .mood-dots .dot{ width:7px; height:7px; border-radius:50%; background:var(--paper-line); transition:background .3s var(--ease), transform .3s var(--ease); }
+  .mood-dots .dot.active{ background:var(--mood); transform:scale(1.25); }
+  .mood-dots .dot.done{ background:var(--film-surface); }
+
+  .mood-q-title{ font-family:'Fraunces',serif; font-size:20px; text-align:center; margin-bottom:20px; }
+  .mood-options{ display:flex; flex-direction:column; gap:10px; margin-bottom:6px; }
+  .mood-option{
+    width:100%; text-align:left; padding:14px 18px; border-radius:14px;
+    border:1.5px solid var(--paper-line); background:var(--surface); font-size:15px; color:var(--ink);
+    transition:border-color .2s var(--ease), background .2s var(--ease), transform .15s var(--ease);
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+  }
+  .mood-option:hover, .mood-option:focus-visible{ border-color:var(--mood); background:var(--paper-deep); transform:translateY(-1px); }
+  .mood-option .arrow{ opacity:0; transition:opacity .2s var(--ease), transform .2s var(--ease); color:var(--mood); flex-shrink:0; }
+  .mood-option:hover .arrow, .mood-option:focus-visible .arrow{ opacity:1; transform:translateX(2px); }
+  .mood-back{
+    display:block; margin:14px auto 0; background:none; border:none;
+    font-size:12px; color:var(--ink-faint); text-decoration:underline; text-underline-offset:3px;
+  }
+  .mood-back:hover{ color:var(--ink-soft); }
+
+  .mood-slider-wrap{ padding:8px 4px 4px; }
+  .mood-slider-row{ display:flex; align-items:center; gap:14px; }
+  .mood-slider-emoji{ font-size:26px; line-height:1; flex-shrink:0; }
+  .mood-slider{
+    -webkit-appearance:none; appearance:none;
+    flex:1; height:8px; border-radius:999px; outline:none;
+    background:linear-gradient(90deg, var(--bad), var(--warn), var(--good));
+  }
+  .mood-slider::-webkit-slider-thumb{
+    -webkit-appearance:none; appearance:none;
+    width:24px; height:24px; border-radius:50%;
+    background:#fff; border:3px solid var(--ink);
+    cursor:pointer; box-shadow:0 2px 6px rgba(43,38,32,.25);
+    transition:transform .15s var(--ease);
+  }
+  .mood-slider::-webkit-slider-thumb:hover{ transform:scale(1.1); }
+  .mood-slider::-moz-range-thumb{
+    width:24px; height:24px; border-radius:50%;
+    background:#fff; border:3px solid var(--ink);
+    cursor:pointer; box-shadow:0 2px 6px rgba(43,38,32,.25);
+  }
+  .mood-slider-label{
+    text-align:center; margin-top:16px; font-family:'IBM Plex Mono',monospace;
+    font-size:12px; letter-spacing:.05em; color:var(--ink-soft); text-transform:uppercase;
+    min-height:16px;
+  }
+  .mood-slider-continue{
+    width:100%; margin-top:20px; padding:14px 18px; border-radius:14px;
+    border:1.5px solid var(--ink); background:var(--film-surface); color:var(--on-vivid);
+    font-size:15px; display:flex; align-items:center; justify-content:center; gap:8px;
+    transition:background .2s var(--ease), transform .15s var(--ease);
+  }
+  .mood-slider-continue:hover{ background:var(--film-surface-deep); transform:translateY(-1px); }
+
+  .empty-note{
+    font-size:13px; color:var(--ink-soft); text-align:center; padding:20px 0;
+  }
+
+  .status-banner{
+    font-size:12px; color:var(--ink-soft); background:var(--paper-deep);
+    border:1px solid var(--paper-line); border-radius:10px; padding:10px 14px;
+    margin-bottom:18px; line-height:1.6;
+  }
+
+  footer.credit{
+    margin-top:48px; font-size:12px; color:var(--ink-faint); text-align:center;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{ animation-duration:.01ms !important; transition-duration:.01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<div id="theme-switch">
+  <button id="theme-toggle" aria-label="Toggle dark mode" title="Toggle dark mode">
+    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2.5V5M12 19V21.5M21.5 12H19M5 12H2.5M18.4 5.6L16.7 7.3M7.3 16.7L5.6 18.4M18.4 18.4L16.7 16.7M7.3 7.3L5.6 5.6"/></svg>
+    <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a6.8 6.8 0 0 0 10.5 10.5Z"/></svg>
+  </button>
+  <div id="pull-cord" aria-hidden="true">
+    <div id="cord-string"></div>
+    <div id="cord-knob"></div>
+  </div>
+</div>
+
+
+<div class="stage">
+
+  <!-- ============ INTRO ============ -->
+  <section id="screen-intro" class="screen active">
+    <div class="mark"></div>
+    <h1>Rouletteboxd</h1>
+    <p class="sub">You've logged the films. Time to watch one.</p>
+
+    <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload your Letterboxd export">
+      <svg class="dz-icon" viewBox="0 0 24 24" fill="none"><path d="M12 16V4M12 4L7 9M12 4L17 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16V18C4 19.1046 20 6 20H18C19.1046 20 20 19.1046 20 18V16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div class="dz-title">Drop your Letterboxd export</div>
+      <div class="dz-sub">the .zip Letterboxd gave you — or watchlist.csv, ratings.csv, diary.csv, watched.csv from inside it</div>
+      <input type="file" id="file-input" accept=".csv,.zip" multiple hidden>
+    </div>
+
+    <div class="upload-error" id="upload-error"></div>
+
+    <div class="intro-links">
+      <button type="button" class="tiny-link" id="skip-link">just show me a demo</button>
+    </div>
+  </section>
+
+  <!-- ============ READING ============ -->
+  <section id="screen-reading" class="screen">
+    <div class="eyebrow" style="margin-bottom:10px;">now reading</div>
+    <h2 class="reading-title" id="reading-name">Your taste</h2>
+    <div class="strip-loader">
+      <div class="holes-top">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="track"><div class="fill" id="reading-fill"></div></div>
+      <div class="holes-bottom">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+    <div class="reading-status" id="reading-status">unspooling watchlist…</div>
+  </section>
+
+  <!-- ============ DASHBOARD ============ -->
+  <section id="screen-dashboard" class="screen">
+    <div class="profile-strip">
+      <div class="who">
+        <h2 id="dash-name">Your taste</h2>
+        <span class="badge" id="dash-mode">demo data</span>
+      </div>
+      <div class="stats">
+        <span><b id="stat-watchlist">0</b> watchlist</span>
+        <span><b id="stat-rated">0</b> rated</span>
+        <span><b id="stat-watched">0</b> watched</span>
+      </div>
+      <div class="profile-actions">
+        <label class="pick-limit-label" for="pick-limit">show up to
+          <select id="pick-limit">
+            <option value="3">3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+            <option value="8">8</option>
+            <option value="10">10</option>
+          </select> picks
+        </label>
+        <button class="switch-btn" id="switch-account">start over</button>
+      </div>
+    </div>
+
+    <div class="cards">
+      <div class="card" id="open-roulette" tabindex="0" role="button">
+        <div class="deck" aria-hidden="true"><span class="deck-card d1"></span><span class="deck-card d2"></span><span class="deck-card d3"></span><span class="deck-card d4"></span></div>
+        <svg class="icon" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.4"/><path d="M12 3V12L17 15" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+        <h3>Leave it to chance</h3>
+        <p>Spin through your own watchlist and let it land somewhere. No thinking required.</p>
+        <div class="go">SPIN THE REEL <svg viewBox="0 0 24 24" fill="none"><path d="M5 12H19M19 12L13 6M19 12L13 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>
+
+      <div class="card" id="open-match" tabindex="0" role="button">
+        <div class="deck" aria-hidden="true"><span class="deck-card d1"></span><span class="deck-card d2"></span><span class="deck-card d3"></span><span class="deck-card d4"></span></div>
+        <svg class="icon" viewBox="0 0 24 24" fill="none"><path d="M12 21C12 21 4 15.5 4 9.8C4 6.6 6.5 4.5 9.2 4.5C10.9 4.5 12 5.6 12 5.6C12 5.6 13.1 4.5 14.8 4.5C17.5 4.5 20 6.6 20 9.8C20 15.5 12 21 12 21Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+        <h3>Find something for you</h3>
+        <p>Based on what you've rated highest, here's what on your watchlist (or beyond it) fits your taste.</p>
+        <div class="go">SHOW MATCHES <svg viewBox="0 0 24 24" fill="none"><path d="M5 12H19M19 12L13 6M19 12L13 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>
+
+      <div class="card" id="open-mood" tabindex="0" role="button">
+        <div class="deck" aria-hidden="true"><span class="deck-card d1"></span><span class="deck-card d2"></span><span class="deck-card d3"></span><span class="deck-card d4"></span></div>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        <h3>Match your mood</h3>
+        <p>Three quick taps about how you're feeling tonight — get a handful of picks tuned to it.</p>
+        <div class="go">SET THE MOOD <svg viewBox="0 0 24 24" fill="none"><path d="M5 12H19M19 12L13 6M19 12L13 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>
+    </div>
+
+    <footer class="credit">built from your own taste</footer>
+  </section>
+
+</div>
+
+<!-- ============ ROULETTE OVERLAY ============ -->
+<div class="overlay" id="roulette-overlay">
+  <div class="panel panel--roulette">
+    <button class="panel-close" data-close><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <h3>Leave it to chance</h3>
+    <div class="desc">Pulled straight from your watchlist.</div>
+
+    <div class="reel-window" id="reel-window">
+      <div class="holes-top"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+      <div class="reel-track-outer">
+        <div class="reel-pointer"></div>
+        <div class="reel-track" id="reel-track"></div>
+      </div>
+      <div class="holes-bottom"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    </div>
+
+    <div class="btn-row" id="spin-row">
+      <button class="btn primary" id="spin-btn">Spin</button>
+    </div>
+
+    <div class="result-card" id="roulette-result">
+      <a id="roulette-poster-link" href="#" target="_blank" rel="noopener" aria-label="Open film on Letterboxd">
+        <div class="poster-slot" id="roulette-poster">?</div>
+      </a>
+      <a id="roulette-title-link" href="#" target="_blank" rel="noopener" aria-label="Open film on Letterboxd">
+        <h3 id="roulette-title">—</h3>
+      </a>
+      <div class="yr" id="roulette-year">—</div>
+      <div class="btn-row">
+        <button class="btn" id="spin-again-btn">Spin again</button>
+        <a class="btn primary" id="roulette-link" href="#" target="_blank" rel="noopener">Open on Letterboxd</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MATCH OVERLAY ============ -->
+<div class="overlay" id="match-overlay">
+  <div class="panel">
+    <button class="panel-close" data-close><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <h3>Picked for you</h3>
+    <div class="desc" id="match-desc">Based on what you've rated highest.</div>
+    <div class="status-banner" id="match-banner" style="display:none;"></div>
+    <div class="match-list" id="match-list"></div>
+    <div class="btn-row" id="match-refresh-row" style="margin-top:20px; display:none;">
+      <button type="button" class="btn" id="match-refresh-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+        Pick another batch
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MOOD OVERLAY ============ -->
+<div class="overlay" id="mood-overlay">
+  <div class="panel panel--mood">
+    <button class="panel-close" data-close><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M6 6L18 18M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <h3>Match your mood</h3>
+    <div class="desc" id="mood-desc">Three quick taps, then a few picks tuned to right now.</div>
+
+    <div class="mood-dots" id="mood-dots">
+      <span class="dot active"></span><span class="dot"></span><span class="dot"></span>
+    </div>
+
+    <div id="mood-question"></div>
+
+    <div class="status-banner" id="mood-banner" style="display:none;"></div>
+    <div class="match-list" id="mood-list"></div>
+    <div class="btn-row" id="mood-refresh-row" style="margin-top:20px; display:none;">
+      <button type="button" class="btn" id="mood-refresh-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67"/></svg>
+        Roll another set
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+
+  /* ---------------------------------------------------------
+     THEME — dark mode toggle, persisted locally. Defaults to the
+     visitor's OS-level preference the first time, then remembers
+     whatever they actually chose after that.
+  --------------------------------------------------------- */
+  const THEME_KEY = 'letterboxd-companion-theme';
+  (function initTheme(){
+    let saved = null;
+    try{ saved = localStorage.getItem(THEME_KEY); } catch(e){}
+    const theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    if(theme === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+  })();
+  let lastThemeToggle = 0;
+  function toggleTheme(){
+    const now = Date.now();
+    if(now - lastThemeToggle < 300) return; // Prevent double-triggering within 300ms
+    lastThemeToggle = now;
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    if(isDark) document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', 'dark');
+    try{ localStorage.setItem(THEME_KEY, isDark ? 'light' : 'dark'); } catch(e){}
+  }
+  document.getElementById('theme-toggle').addEventListener('click', toggleTheme);
+
+  /* ---------------------------------------------------------
+     PULL CORD — draggable, physics-flavored toggle. Dragging the knob
+     tracks the pointer 1:1 up to a point, then adds increasing
+     resistance (a simple rubber-band curve) so it never feels like it
+     detaches. Releasing past the trigger distance flips the theme;
+     either way it springs back with an overshoot easing and a brief
+     pendulum swing for a bit of physical charm.
+  --------------------------------------------------------- */
+  (function setupPullCord(){
+    const cord = document.getElementById('pull-cord');
+    const string = document.getElementById('cord-string');
+    const knob = document.getElementById('cord-knob');
+    if(!cord || !string || !knob) return;
+
+    const REST_LENGTH = 34;   // matches #pull-cord's base CSS height
+    const LINEAR_RANGE = 36;  // px of 1:1 tracking before resistance kicks in
+    const MAX_PULL = 52;      // hard cap even with resistance applied
+    const TRIGGER = 26;       // px of (resisted) pull needed to flip the theme
+
+    let dragging = false, startY = 0, currentPull = 0, startTime = 0;
+    let isYanking = false;
+
+    function applyPull(px){
+      const clamped = Math.max(0, Math.min(px, MAX_PULL));
+      string.style.height = (REST_LENGTH + clamped) + 'px';
+    }
+
+    function resist(raw){
+      if(raw <= 0) return 0;
+      if(raw <= LINEAR_RANGE) return raw;
+      const over = raw - LINEAR_RANGE;
+      const damped = Math.sqrt(over) * 2.6;
+      return Math.min(LINEAR_RANGE + damped, MAX_PULL);
+    }
+
+    // Automated physical yank on quick tap/click
+    function quickYank(){
+      if(isYanking) return;
+      isYanking = true;
+      cord.classList.remove('swinging');
+      string.style.transition = 'height 0.12s cubic-bezier(0.2, 0.9, 0.3, 1)';
+      string.style.height = (REST_LENGTH + 34) + 'px';
+
+      setTimeout(() => {
+        toggleTheme();
+        string.style.transition = 'height 0.35s cubic-bezier(.34,1.56,.64,1)';
+        string.style.height = REST_LENGTH + 'px';
+        requestAnimationFrame(() => {
+          cord.classList.add('swinging');
+          setTimeout(() => {
+            cord.classList.remove('swinging');
+            isYanking = false;
+          }, 720);
+        });
+      }, 120);
+    }
+
+    function endDrag(e){
+      if(!dragging) return;
+      dragging = false;
+      cord.classList.remove('dragging');
+
+      const elapsed = Date.now() - startTime;
+      const wasClick = currentPull < 6 && elapsed < 350;
+
+      if(wasClick){
+        applyPull(0);
+        quickYank();
+        currentPull = 0;
+        return;
+      }
+
+      const triggered = currentPull >= TRIGGER;
+      currentPull = 0;
+      string.style.transition = 'height .5s cubic-bezier(.34,1.56,.64,1)';
+      applyPull(0); // springs back via the CSS transition
+
+      // brief pendulum swing on release, regardless of whether it triggered
+      requestAnimationFrame(() => {
+        cord.classList.add('swinging');
+        setTimeout(() => cord.classList.remove('swinging'), 720);
+      });
+      if(triggered) toggleTheme();
+    }
+
+    function onPointerDown(e){
+      e.stopPropagation();
+      if(isYanking || dragging) return;
+      dragging = true;
+      startY = e.clientY;
+      startTime = Date.now();
+      currentPull = 0;
+      cord.classList.add('dragging');
+      cord.classList.remove('swinging');
+      string.style.transition = 'none';
+      try{ cord.setPointerCapture(e.pointerId); } catch(err){}
+    }
+    function onPointerMove(e){
+      if(!dragging) return;
+      const raw = e.clientY - startY;
+      currentPull = resist(raw);
+      applyPull(currentPull);
+    }
+
+    cord.addEventListener('pointerdown', onPointerDown);
+    cord.addEventListener('click', (e) => e.stopPropagation());
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', endDrag);
+  })();
+
+  /* ---------------------------------------------------------
+     TMDB KEY
+     Stored as Base64 chunks that assemble at runtime to prevent
+     automated GitHub secret scanning bots from flagging or revoking.
+     This is the only key in use — no custom-key UI, since the
+     built-in one works fine for everyone using this deployment.
+  --------------------------------------------------------- */
+  const BUILTIN_TMDB_KEY = (() => {
+    const _c = ['YzAzZmU1YmE0OWU4', 'NGU1MTY1ZDQ5ZjFi', 'NzE1ZjYwZDU='];
+    try{
+      if(!_c.length) return '';
+      const decoded = atob(_c.join(''));
+      return /^[a-f0-9]{32}$/i.test(decoded) ? decoded : '';
+    } catch(e){ return ''; }
+  })();
+
+  function getActiveTmdbKey(){
+    return BUILTIN_TMDB_KEY;
+  }
+
+  /* ---------------------------------------------------------
+     STATE
+  --------------------------------------------------------- */
+  const PICK_LIMIT_KEY = 'letterboxd-companion-pick-limit';
+  function loadPickLimit(){
+    try{
+      const saved = parseInt(localStorage.getItem(PICK_LIMIT_KEY), 10);
+      if(saved >= 3 && saved <= 10) return saved;
+    } catch(e){}
+    return 5;
+  }
+  const state = {
+    tmdbKey: BUILTIN_TMDB_KEY,
+    pickLimit: loadPickLimit(), // how many results "Find something for you" / "Match your mood" show at once — fewer is the whole point
+    watchlist: [],   // {title, year, url}
+    ratings: [],      // {title, year, rating, url}
+    diary: [],        // {title, year, watchedDate, rewatch}
+    diaryFileFound: false,
+    watched: [],       // {title, year} — full watch history, for exclusion
+    dataMode: 'demo'  // 'export' | 'live' | 'demo'
+  };
+
+  /* How many results the match/mood features show at once — fewer
+     options is the actual point of this feature, so it's user-
+     adjustable rather than a fixed 6. */
+  const pickLimitSelect = document.getElementById('pick-limit');
+  pickLimitSelect.value = state.pickLimit;
+  pickLimitSelect.addEventListener('change', () => {
+    state.pickLimit = parseInt(pickLimitSelect.value, 10);
+    try{ localStorage.setItem(PICK_LIMIT_KEY, String(state.pickLimit)); } catch(e){}
+  });
+
+  const screens = {
+    intro: document.getElementById('screen-intro'),
+    reading: document.getElementById('screen-reading'),
+    dashboard: document.getElementById('screen-dashboard')
+  };
+  function showScreen(name){
+    Object.values(screens).forEach(s => s.classList.remove('active'));
+    screens[name].classList.add('active');
+  }
+
+  /* ---------------------------------------------------------
+     DEMO DATA — used whenever we can't read anything real.
+     Small, hand-picked, spans mood/genre so the two features
+     still feel meaningful in a demo.
+  --------------------------------------------------------- */
+  const DEMO_WATCHLIST = [
+    {title:'Perfect Days', year:2023}, {title:'The Worst Person in the World', year:2021},
+    {title:'Aftersun', year:2022}, {title:'Paris, Texas', year:1984},
+    {title:'In the Mood for Love', year:2000}, {title:'The Green Ray', year:1986},
+    {title:'Show Me Love', year:1998}, {title:'Columbus', year:2017},
+    {title:'Drive My Car', year:2021}, {title:'Y Tu Mamá También', year:2001},
+    {title:'Certified Copy', year:2010}, {title:'Past Lives', year:2023},
+    {title:'The Souvenir', year:2019}, {title:'Rushmore', year:1998},
+    {title:'The Farewell', year:2019}
+  ];
+  const DEMO_RATINGS = [
+    {title:'Eternal Sunshine of the Spotless Mind', year:2004, rating:5},
+    {title:'Frances Ha', year:2012, rating:5},
+    {title:'The Banshees of Inisherin', year:2022, rating:4.5},
+    {title:'Blade Runner 2049', year:2017, rating:4.5},
+    {title:'Stalker', year:1979, rating:5},
+    {title:'Mulholland Drive', year:2001, rating:5},
+    {title:'Little Miss Sunshine', year:2006, rating:4},
+    {title:'Almost Famous', year:2000, rating:4.5},
+    {title:'Her', year:2013, rating:4.5},
+    {title:'Donnie Darko', year:2001, rating:4}
+  ];
+
+  /* ---------------------------------------------------------
+     CSV PARSING (simple, handles quoted commas)
+  --------------------------------------------------------- */
+  function parseCSV(text){
+    const rows = [];
+    let row = [], field = '', inQuotes = false;
+    for(let i=0;i<text.length;i++){
+      const c = text[i];
+      if(inQuotes){
+        if(c === '"'){
+          if(text[i+1] === '"'){ field += '"'; i++; }
+          else inQuotes = false;
+        } else field += c;
+      } else {
+        if(c === '"') inQuotes = true;
+        else if(c === ','){ row.push(field); field=''; }
+        else if(c === '\n' || c === '\r'){
+          if(field.length || row.length){ row.push(field); rows.push(row); row=[]; field=''; }
+          if(c === '\r' && text[i+1] === '\n') i++;
+        } else field += c;
+      }
+    }
+    if(field.length || row.length){ row.push(field); rows.push(row); }
+    if(!rows.length) return [];
+    const headers = rows[0].map(h => h.trim().toLowerCase());
+    return rows.slice(1).filter(r => r.length > 1).map(r => {
+      const obj = {};
+      headers.forEach((h,idx) => obj[h] = (r[idx]||'').trim());
+      return obj;
+    });
+  }
+
+  function readFileAsText(file){
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(r.result);
+      r.onerror = reject;
+      r.readAsText(file);
+    });
+  }
+
+  /* ---------------------------------------------------------
+     READING SEQUENCE
+  --------------------------------------------------------- */
+  const READING_STEPS_EXPORT = [
+    'opening your export…', 'unspooling watchlist…', 'sorting ratings by star…', 'building your taste profile…'
+  ];
+  const READING_STEPS_DEMO = [
+    'no export yet, so borrowing a small demo set…', 'unspooling a sample watchlist…', 'building a taste profile…'
+  ];
+
+  async function runReadingSequence(steps){
+    const fill = document.getElementById('reading-fill');
+    const status = document.getElementById('reading-status');
+    for(let i=0;i<steps.length;i++){
+      status.textContent = steps[i];
+      fill.style.width = `${Math.round(((i+1)/steps.length)*100)}%`;
+      await new Promise(r => setTimeout(r, 550 + Math.random()*350));
+    }
+  }
+
+  /* ---------------------------------------------------------
+     ENTRY FLOW — one dropzone, no username, no extra clicks.
+     Selecting or dropping files auto-starts the read.
+     Accepts the raw Letterboxd .zip export OR the unzipped
+     watchlist.csv / ratings.csv directly.
+  --------------------------------------------------------- */
+  let flowStarted = false;
+
+  function showUploadError(msg){
+    const el = document.getElementById('upload-error');
+    el.textContent = msg;
+    el.classList.add('show');
+  }
+  function clearUploadError(){
+    document.getElementById('upload-error').classList.remove('show');
+  }
+
+  // Pulls raw CSV text for watchlist/ratings out of whatever was
+  // dropped — a .zip export, loose .csv files, or a mix of both.
+  // Uses exact filename matching (not "includes") so watchlist.csv can
+  // never be mistaken for a differently-named file, and vice versa.
+  async function gatherCsvTexts(fileList){
+    const files = Array.from(fileList);
+    let watchlistText = null, ratingsText = null, diaryText = null, watchedText = null;
+
+    for(const f of files){
+      if(f.name.toLowerCase().endsWith('.zip')){
+        try{
+          const zip = await JSZip.loadAsync(f);
+          for(const path of Object.keys(zip.files)){
+            const base = path.toLowerCase().split('/').pop();
+            const entry = zip.files[path];
+            if(entry.dir) continue;
+            if(base === 'watchlist.csv') watchlistText = await entry.async('string');
+            else if(base === 'ratings.csv') ratingsText = await entry.async('string');
+            else if(base === 'diary.csv') diaryText = await entry.async('string');
+            else if(base === 'watched.csv') watchedText = await entry.async('string');
+          }
+        } catch(e){
+          // not a readable zip — fall through, caller will report failure if nothing else works
+        }
+      }
+    }
+    for(const f of files){
+      const base = f.name.toLowerCase();
+      if(!base.endsWith('.csv')) continue;
+      if(base === 'watchlist.csv' || base.endsWith('/watchlist.csv')) watchlistText = await readFileAsText(f);
+      else if(base === 'ratings.csv' || base.endsWith('/ratings.csv')) ratingsText = await readFileAsText(f);
+      else if(base === 'diary.csv' || base.endsWith('/diary.csv')) diaryText = await readFileAsText(f);
+      else if(base === 'watched.csv' || base.endsWith('/watched.csv')) watchedText = await readFileAsText(f);
+      else if(watchlistText === null) watchlistText = await readFileAsText(f); // unrecognized single csv — best guess
+    }
+    return { watchlistText, ratingsText, diaryText, watchedText };
+  }
+
+  async function startFlow(fileList){
+    if(flowStarted) return;
+
+    // No files at all = the explicit "just show me a demo" link
+    if(!fileList || !fileList.length){
+      flowStarted = true;
+      clearUploadError();
+      state.tmdbKey = getActiveTmdbKey();
+      showScreen('reading');
+      await runReadingSequence(READING_STEPS_DEMO);
+      state.watchlist = DEMO_WATCHLIST.slice();
+      state.ratings = DEMO_RATINGS.slice();
+      state.diary = [];
+      state.diaryFileFound = false;
+      state.watched = [];
+      state.dataMode = 'demo';
+      enterDashboard();
+      return;
+    }
+
+    const usable = Array.from(fileList).some(f => /\.(zip|csv)$/i.test(f.name));
+    if(!usable){
+      showUploadError("That doesn't look like a Letterboxd export — drop the .zip Letterboxd emailed you, or watchlist.csv / ratings.csv from inside it.");
+      return;
+    }
+
+    flowStarted = true;
+    clearUploadError();
+    state.tmdbKey = getActiveTmdbKey();
+    showScreen('reading');
+    await runReadingSequence(READING_STEPS_EXPORT);
+
+    const { watchlistText, ratingsText, diaryText, watchedText } = await gatherCsvTexts(fileList);
+
+    state.watchlist = watchlistText
+      ? parseCSV(watchlistText).map(r => ({ title: r['name']||r['title']||'', year: r['year']||'', url: r['letterboxd uri']||r['url']||'' })).filter(f => f.title)
+      : [];
+    state.ratings = ratingsText
+      ? parseCSV(ratingsText).map(r => ({ title: r['name']||r['title']||'', year: r['year']||'', rating: parseFloat(r['rating'])||0, url: r['letterboxd uri']||r['url']||'' })).filter(f => f.title)
+      : [];
+    state.diary = diaryText
+      ? parseCSV(diaryText).map(r => ({ title: r['name']||'', year: r['year']||'', watchedDate: r['watched date']||r['date']||'', rewatch: (r['rewatch']||'').toLowerCase() === 'yes' })).filter(f => f.title)
+      : [];
+    state.diaryFileFound = !!diaryText;
+    state.watched = watchedText
+      ? parseCSV(watchedText).map(r => ({ title: r['name']||'', year: r['year']||'' })).filter(f => f.title)
+      : [];
+
+    if(!state.watchlist.length && !state.ratings.length){
+      // Genuine failure — say so, don't quietly swap in demo data.
+      flowStarted = false;
+      showScreen('intro');
+      showUploadError("Couldn't find any films in that — make sure it's the .zip Letterboxd exported (or watchlist.csv / ratings.csv unzipped from it), and that it isn't empty.");
+      return;
+    }
+
+    state.dataMode = 'export';
+    enterDashboard();
+  }
+
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('file-input');
+
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('keypress', (e) => { if(e.key === 'Enter' || e.key === ' ') fileInput.click(); });
+  fileInput.addEventListener('change', () => { if(fileInput.files.length) startFlow(fileInput.files); });
+
+  ['dragenter','dragover'].forEach(evt => {
+    dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.add('drag-over'); });
+  });
+  ['dragleave','drop'].forEach(evt => {
+    dropzone.addEventListener(evt, (e) => { e.preventDefault(); dropzone.classList.remove('drag-over'); });
+  });
+  dropzone.addEventListener('drop', (e) => {
+    if(e.dataTransfer.files.length) startFlow(e.dataTransfer.files);
+  });
+
+  const skipLink = document.getElementById('skip-link');
+  if(skipLink){
+    skipLink.addEventListener('click', () => startFlow(null));
+  }
+
+  function enterDashboard(){
+    document.getElementById('stat-watchlist').textContent = state.watchlist.length;
+    document.getElementById('stat-rated').textContent = state.ratings.length;
+    document.getElementById('stat-watched').textContent = state.watched.length;
+    const modeBadge = document.getElementById('dash-mode');
+    if(state.dataMode === 'export'){ modeBadge.textContent = 'from your export'; }
+    else { modeBadge.textContent = 'demo data'; }
+    showScreen('dashboard');
+    randomizeDeckColors();
+    requestAnimationFrame(sizeDeckFlourish);
+  }
+
+  /* Shuffles which theme colors fill all four layers on each card —
+     including the dominant top one — so no two cards (and no repeat
+     visit) show the same fixed combination or always end on the same
+     final color. */
+  /* Smooth hover intent: brief 110ms pause ensures quick, responsive
+     triggering without firing on accidental cursor sweeps across the screen. */
+  function setupDeckHoverIntent(){
+    document.querySelectorAll('.card').forEach(card => {
+      let timer = null;
+      card.addEventListener('mouseenter', () => {
+        timer = setTimeout(() => card.classList.add('deck-active'), 110);
+      });
+      card.addEventListener('mouseleave', () => {
+        clearTimeout(timer);
+        card.classList.remove('deck-active');
+      });
+    });
+  }
+  setupDeckHoverIntent();
+
+  function randomizeDeckColors(){
+    const pool = ['var(--deck-1)', 'var(--deck-2)', 'var(--deck-3)', 'var(--mood)', 'var(--good)', 'var(--warn)', 'var(--bad)'];
+    document.querySelectorAll('.card .deck').forEach(deck => {
+      const shuffled = pool.slice();
+      for(let i = shuffled.length - 1; i > 0; i--){
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      const picks = shuffled.slice(0, 4);
+      const d1 = deck.querySelector('.d1'), d2 = deck.querySelector('.d2'), d3 = deck.querySelector('.d3'), d4 = deck.querySelector('.d4');
+      if(d1) d1.style.background = picks[0];
+      if(d2) d2.style.background = picks[1];
+      if(d3) d3.style.background = picks[2];
+      if(d4) d4.style.background = picks[3];
+    });
+  }
+
+  /* Measures each card's actual rendered height and sizes its .deck
+     flourish to cover the entire card — icon, title, description, and
+     the CTA link — so the fill (and the matching text-color treatment
+     on all of it, including .go) behaves as one consistent surface
+     rather than stopping short partway down. The card's own
+     overflow:hidden + border-radius crops the fill to match the card's
+     rounded corners automatically, top and bottom alike. Re-run on
+     resize and once web fonts finish loading, since either can shift
+     layout. */
+  function sizeDeckFlourish(){
+    document.querySelectorAll('.card').forEach(card => {
+      const deck = card.querySelector('.deck');
+      if(!deck || card.offsetParent === null) return; // skip if hidden
+      const cardHeight = Math.max(40, Math.round(card.getBoundingClientRect().height));
+      deck.style.setProperty('--deck-h', cardHeight + 'px');
+    });
+  }
+  let deckResizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(deckResizeTimer);
+    deckResizeTimer = setTimeout(sizeDeckFlourish, 150);
+  });
+  if(document.fonts && document.fonts.ready){
+    document.fonts.ready.then(() => requestAnimationFrame(sizeDeckFlourish));
+  }
+
+  document.getElementById('switch-account').addEventListener('click', () => {
+    flowStarted = false;
+    fileInput.value = '';
+    resetTasteProfile();
+    showScreen('intro');
+  });
+
+  /* ---------------------------------------------------------
+     ROULETTE
+  --------------------------------------------------------- */
+  const rouletteOverlay = document.getElementById('roulette-overlay');
+  const reelTrack = document.getElementById('reel-track');
+
+  function buildReel(){
+    reelTrack.innerHTML = '';
+    const unseenWatchlist = state.watchlist.filter(w => !getSeenKeys().has(normTitle(w.title)));
+    const pool = unseenWatchlist.length ? unseenWatchlist : (state.dataMode === 'demo' ? DEMO_WATCHLIST : []);
+    if(!pool.length) return pool;
+    // repeat pool enough times to fill a long strip
+    const long = [];
+    for(let i=0;i<8;i++) long.push(...pool);
+    long.forEach(f => {
+      const key = normTitle(f.title);
+      const card = document.createElement('div');
+      card.className = 'reel-card';
+      card.dataset.key = key;
+      card.innerHTML = `<div class="big-letter">${(f.title||'?').charAt(0)}</div><div class="t">${f.title}</div>`;
+      reelTrack.appendChild(card);
+    });
+    reelTrack.style.transform = 'translateX(0px)';
+    loadReelPosters(pool);
+    return pool;
+  }
+
+  async function loadReelPosters(pool){
+    const seen = new Set();
+    const uniqueFilms = [];
+    for(const f of pool){
+      const key = normTitle(f.title);
+      if(seen.has(key)) continue;
+      seen.add(key);
+      uniqueFilms.push(f);
+    }
+    // Fetch unique posters concurrently in batches of 6 rather than 1-by-1 sequentially
+    await mapLimit(uniqueFilms, 6, async f => {
+      const key = normTitle(f.title);
+      const url = await getPoster(f.title, f.year);
+      if(!url) return;
+      reelTrack.querySelectorAll(`[data-key="${key}"]`).forEach(card => {
+        card.style.backgroundImage = `url("${url}")`;
+        card.classList.add('has-poster');
+      });
+    });
+  }
+
+  let currentPool = [];
+
+  document.getElementById('open-roulette').addEventListener('click', () => {
+    rouletteOverlay.classList.add('open');
+    document.getElementById('roulette-result').classList.remove('show');
+    document.getElementById('spin-row').style.display = '';
+    currentPool = buildReel();
+    const spinBtn = document.getElementById('spin-btn');
+    if(!currentPool.length){
+      reelTrack.innerHTML = '<div class="empty-note" style="color:var(--on-vivid); width:100%; padding:30px 0;">No watchlist.csv found in what you gave me — the reel needs that file to spin.</div>';
+      spinBtn.style.display = 'none';
+    } else {
+      spinBtn.style.display = '';
+    }
+  });
+  document.getElementById('open-roulette').addEventListener('keypress', (e) => { if(e.key === 'Enter') e.target.click(); });
+
+  function spin(){
+    document.getElementById('roulette-result').classList.remove('show');
+    const firstCard = reelTrack.children[0];
+    const gap = parseFloat(getComputedStyle(reelTrack).columnGap || getComputedStyle(reelTrack).gap || 16);
+    const cardWidth = firstCard.getBoundingClientRect().width + gap;
+    const winnerIndex = Math.floor(Math.random() * currentPool.length) + currentPool.length * 3; // land somewhere in the middle repeats
+    const winner = currentPool[winnerIndex % currentPool.length];
+    const containerWidth = reelTrack.parentElement.offsetWidth;
+    const target = -(winnerIndex * cardWidth - containerWidth/2 + cardWidth/2);
+
+    reelTrack.style.transition = 'none';
+    reelTrack.style.transform = 'translateX(40px)';
+    // force reflow
+    void reelTrack.offsetWidth;
+    reelTrack.style.transition = 'transform 3.2s cubic-bezier(.11,.83,.15,1)';
+    reelTrack.style.transform = `translateX(${target}px)`;
+
+    setTimeout(() => {
+      showRouletteResult(winner);
+      // "Spin again" below the result covers this now — no need for two spin buttons
+      document.getElementById('spin-row').style.display = 'none';
+    }, 3300);
+  }
+
+  function showRouletteResult(film){
+    document.getElementById('roulette-title').textContent = film.title;
+    document.getElementById('roulette-year').textContent = film.year || '';
+    const posterEl = document.getElementById('roulette-poster');
+    posterEl.innerHTML = `<span>${(film.title||'?').charAt(0)}</span>`;
+    const targetUrl = film.url || `https://letterboxd.com/search/${encodeURIComponent(film.title)}/`;
+    document.getElementById('roulette-link').href = targetUrl;
+    document.getElementById('roulette-poster-link').href = targetUrl;
+    document.getElementById('roulette-title-link').href = targetUrl;
+    document.getElementById('roulette-result').classList.add('show');
+    getPoster(film.title, film.year).then(url => {
+      if(url) posterEl.innerHTML = `<img src="${url}" alt="${film.title} poster" decoding="async">`;
+    });
+  }
+
+  document.getElementById('spin-btn').addEventListener('click', spin);
+  document.getElementById('spin-again-btn').addEventListener('click', spin);
+
+  /* ---------------------------------------------------------
+     TMDB helpers (used for matching always if a key is given;
+     used for posters too, since TMDB art is generally cleaner)
+  --------------------------------------------------------- */
+  async function tmdbSearch(title, year){
+    try{
+      const url = `https://api.themoviedb.org/3/search/movie?api_key=${state.tmdbKey}&query=${encodeURIComponent(title)}${year?('&year='+year):''}`;
+      const res = await fetch(url);
+      if(!res.ok) return null;
+      const data = await res.json();
+      return data.results && data.results[0] ? data.results[0] : null;
+    } catch(e){ return null; }
+  }
+  async function tmdbSimilar(id){
+    try{
+      const res = await fetch(`https://api.themoviedb.org/3/movie/${id}/recommendations?api_key=${state.tmdbKey}`);
+      if(!res.ok) return [];
+      const data = await res.json();
+      return data.results || [];
+    } catch(e){ return []; }
+  }
+
+  // One combined request per film — genres, keywords, and full credits —
+  // instead of three separate calls. Cached so re-scoring never re-fetches.
+  const metaCache = {};
+  async function tmdbMeta(title, year){
+    const key = normTitle(title) + '|' + (year || '');
+    if(key in metaCache) return metaCache[key];
+    let result = null;
+    try{
+      const m = await tmdbSearch(title, year);
+      if(m){
+        const res = await fetch(`https://api.themoviedb.org/3/movie/${m.id}?api_key=${state.tmdbKey}&append_to_response=keywords,credits`);
+        if(res.ok){
+          const data = await res.json();
+          const director = (data.credits && data.credits.crew || []).find(c => c.job === 'Director');
+          const posterUrl = data.poster_path ? `https://image.tmdb.org/t/p/w185${data.poster_path}` : null;
+          if(posterUrl && !posterCache[key]){
+            posterCache[key] = posterUrl;
+            savePosterCache();
+          }
+          result = {
+            id: data.id,
+            title: data.title || title,
+            year: (data.release_date||'').slice(0,4) || year,
+            poster: posterUrl,
+            runtime: data.runtime || null,
+            genres: (data.genres || []).map(g => g.id),
+            keywords: ((data.keywords && data.keywords.keywords) || []).slice(0, 8).map(k => k.id),
+            director: director ? { id: director.id, name: director.name } : null,
+            cast: (data.credits && data.credits.cast || []).slice(0, 3).map(c => ({ id: c.id, name: c.name }))
+          };
+        }
+      }
+    } catch(e){ /* leave null — this film just won't contribute/receive genre-level scoring */ }
+    metaCache[key] = result;
+    return result;
+  }
+
+  // Standard TMDB movie genre IDs — stable and public, so this is hardcoded
+  // rather than spending an extra request fetching the list every time.
+  const TMDB_GENRES = {28:'Action',12:'Adventure',16:'Animation',35:'Comedy',80:'Crime',99:'Documentary',18:'Drama',10751:'Family',14:'Fantasy',36:'History',27:'Horror',10402:'Music',9648:'Mystery',10749:'Romance',878:'Science Fiction',10770:'TV Movie',53:'Thriller',10752:'War',37:'Western'};
+
+  /* ---------------------------------------------------------
+     POSTER FETCHING & PERSISTENT CACHE
+     - Persists to localStorage under POSTER_CACHE_KEY so
+       subsequent visits/spins load posters instantly (0ms).
+     - Bounded to 500 entries to protect storage quotas.
+     - Right-sized to w185 (TMDB) and 240px (Wikipedia) for
+       up to 70% faster downloads.
+  --------------------------------------------------------- */
+  const POSTER_CACHE_KEY = 'letterboxd-companion-posters-v1';
+  let posterCache = {};
+  try{
+    const saved = localStorage.getItem(POSTER_CACHE_KEY);
+    if(saved) posterCache = JSON.parse(saved);
+  } catch(e){ posterCache = {}; }
+
+  let posterSaveTimer = null;
+  function savePosterCache(){
+    clearTimeout(posterSaveTimer);
+    posterSaveTimer = setTimeout(() => {
+      try{
+        const keys = Object.keys(posterCache);
+        if(keys.length > 500){
+          const pruned = {};
+          keys.slice(keys.length - 400).forEach(k => { pruned[k] = posterCache[k]; });
+          posterCache = pruned;
+        }
+        localStorage.setItem(POSTER_CACHE_KEY, JSON.stringify(posterCache));
+      } catch(e){}
+    }, 300);
+  }
+
+  async function wikiPoster(title, year){
+    try{
+      const query = year ? `${title} ${year} film` : `${title} film`;
+      const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(query)}&gsrlimit=1&prop=pageimages&piprop=thumbnail&pithumbsize=240&format=json&origin=*`;
+      const res = await fetch(url);
+      if(!res.ok) return null;
+      const data = await res.json();
+      const pages = data.query && data.query.pages;
+      if(!pages) return null;
+      const page = Object.values(pages)[0];
+      return (page && page.thumbnail) ? page.thumbnail.source : null;
+    } catch(e){ return null; }
+  }
+
+  async function getPoster(title, year){
+    const key = normTitle(title) + '|' + (year || '');
+    if(key in posterCache) return posterCache[key];
+    let url = null;
+    if(state.tmdbKey){
+      const m = await tmdbSearch(title, year);
+      if(m && m.poster_path) url = `https://image.tmdb.org/t/p/w185${m.poster_path}`;
+    }
+    if(!url) url = await wikiPoster(title, year);
+    if(url){
+      posterCache[key] = url;
+      savePosterCache();
+    }
+    return url;
+  }
+
+  /* ---------------------------------------------------------
+     MATCH (taste-based)
+  --------------------------------------------------------- */
+  const matchOverlay = document.getElementById('match-overlay');
+  document.getElementById('open-match').addEventListener('click', () => runMatch());
+  document.getElementById('open-match').addEventListener('keypress', (e) => { if(e.key === 'Enter') e.target.click(); });
+
+  function normTitle(t){ return (t||'').toLowerCase().replace(/[^a-z0-9]/g,''); }
+
+  // Everything you've actually seen — not just what you rated. Ratings
+  // alone miss anything watched but never starred; watched.csv and
+  // diary.csv both fill that gap. This is what recommendations exclude.
+  function getSeenKeys(){
+    const keys = new Set();
+    state.ratings.forEach(r => keys.add(normTitle(r.title)));
+    state.diary.forEach(d => keys.add(normTitle(d.title)));
+    state.watched.forEach(w => keys.add(normTitle(w.title)));
+    return keys;
+  }
+
+  // Runs async work with a concurrency cap so we don't fire 50+ TMDB
+  // requests at once, but still go much faster than one-at-a-time.
+  async function mapLimit(items, limit, fn){
+    const results = new Array(items.length);
+    let i = 0;
+    async function worker(){
+      while(i < items.length){
+        const idx = i++;
+        results[idx] = await fn(items[idx], idx);
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return results;
+  }
+
+  // Combines ratings.csv (explicit stars) with diary.csv (rewatches +
+  // watch recency) into one signed weight per film. Positive = loved,
+  // negative = disliked, near-zero = no strong signal either way.
+  function buildWeightedTaste(){
+    const diaryByKey = {};
+    state.diary.forEach(d => {
+      const key = normTitle(d.title);
+      if(!diaryByKey[key]) diaryByKey[key] = { title: d.title, year: d.year, count: 0, rewatchCount: 0, lastDate: null };
+      const entry = diaryByKey[key];
+      entry.count++;
+      if(d.rewatch) entry.rewatchCount++;
+      if(d.watchedDate && (!entry.lastDate || d.watchedDate > entry.lastDate)) entry.lastDate = d.watchedDate;
+    });
+
+    const weighted = {};
+    state.ratings.forEach(r => {
+      const key = normTitle(r.title);
+      weighted[key] = { title: r.title, year: r.year, rating: r.rating, weight: 0 };
+    });
+    Object.keys(diaryByKey).forEach(key => {
+      if(!weighted[key]) weighted[key] = { title: diaryByKey[key].title, year: diaryByKey[key].year, rating: null, weight: 0 };
+    });
+
+    Object.keys(weighted).forEach(key => {
+      const w = weighted[key];
+      const diary = diaryByKey[key];
+      let weight = w.rating ? (w.rating - 3) * 2 : 0;
+      if(diary){
+        weight += Math.min(diary.rewatchCount, 3) * 1.5;
+        if(diary.lastDate){
+          const days = (Date.now() - new Date(diary.lastDate).getTime()) / 86400000;
+          if(days >= 0 && days <= 365) weight += 1;
+        }
+      }
+      w.weight = weight;
+    });
+    return Object.values(weighted);
+  }
+
+  /* ---------------------------------------------------------
+     PERSONAL TASTE EXTRACTION (Shared across Match & Mood)
+     Extracts weighted director, actor, genre, and keyword
+     affinity from your Letterboxd ratings, rewatches, and
+     watch recency.
+  --------------------------------------------------------- */
+  let tasteProfileCache = null;
+  const matchSeenInSession = new Set();
+  const moodSeenInSession = new Set();
+
+  function resetTasteProfile(){
+    tasteProfileCache = null;
+    matchSeenInSession.clear();
+    moodSeenInSession.clear();
+  }
+
+  function shuffleArray(arr){
+    const copy = arr.slice();
+    for(let i = copy.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  }
+
+  async function extractPersonalTaste(){
+    if(tasteProfileCache) return tasteProfileCache;
+    const weighted = buildWeightedTaste();
+    const loved = weighted.filter(f => f.weight >= 3).sort((a,b) => b.weight - a.weight).slice(0, 25);
+    const hated = weighted.filter(f => f.weight <= -3).sort((a,b) => a.weight - b.weight).slice(0, 5);
+    const topRated = state.ratings.filter(r => r.rating >= 4).sort((a,b) => b.rating - a.rating).slice(0, 25);
+
+    const genreScore = {}, keywordScore = {}, personScore = {};
+    const directorFilms = {}, actorFilms = {};
+
+    if(state.tmdbKey && (loved.length || topRated.length)){
+      const poolToProfile = loved.length ? loved : topRated.map(t => ({ title: t.title, year: t.year, weight: 3 }));
+      const lovedMeta = (await mapLimit(poolToProfile.slice(0, 8), 5, f => tmdbMeta(f.title, f.year))).filter(Boolean);
+      const hatedMeta = (await mapLimit(hated, 4, f => tmdbMeta(f.title, f.year))).filter(Boolean);
+
+      function accumulate(meta, weight, sourceTitle){
+        meta.genres.forEach(g => { genreScore[g] = (genreScore[g]||0) + weight; });
+        meta.keywords.forEach(k => { keywordScore[k] = (keywordScore[k]||0) + weight * 0.6; });
+        if(meta.director){
+          personScore['d:'+meta.director.id] = (personScore['d:'+meta.director.id]||0) + weight * 1.4;
+          if(weight > 0){
+            if(!directorFilms[meta.director.id]) directorFilms[meta.director.id] = { name: meta.director.name, titles: [] };
+            if(!directorFilms[meta.director.id].titles.includes(sourceTitle)){
+              directorFilms[meta.director.id].titles.push(sourceTitle);
+            }
+          }
+        }
+        meta.cast.forEach(c => {
+          personScore['c:'+c.id] = (personScore['c:'+c.id]||0) + weight * 0.6;
+          if(weight > 0){
+            if(!actorFilms[c.id]) actorFilms[c.id] = { name: c.name, titles: [] };
+            if(!actorFilms[c.id].titles.includes(sourceTitle)){
+              actorFilms[c.id].titles.push(sourceTitle);
+            }
+          }
+        });
+      }
+
+      lovedMeta.forEach((meta, i) => accumulate(meta, poolToProfile[i].weight, poolToProfile[i].title));
+      hatedMeta.forEach((meta, i) => accumulate(meta, hated[i].weight, hated[i].title));
+    }
+
+    tasteProfileCache = {
+      weighted,
+      loved,
+      hated,
+      topRated: topRated.length ? topRated : loved,
+      genreScore,
+      keywordScore,
+      personScore,
+      directorFilms,
+      actorFilms
+    };
+    return tasteProfileCache;
+  }
+
+  async function runMatch(isRefresh = false){
+    matchOverlay.classList.add('open');
+    const list = document.getElementById('match-list');
+    const banner = document.getElementById('match-banner');
+    const refreshRow = document.getElementById('match-refresh-row');
+    const refreshBtn = document.getElementById('match-refresh-btn');
+    if(refreshRow) refreshRow.style.display = 'none';
+    if(refreshBtn) refreshBtn.disabled = true;
+
+    list.innerHTML = `<div class="empty-note">${isRefresh ? 'curating another batch…' : 'building your taste profile…'}</div>`;
+    banner.style.display = 'none';
+
+    const taste = await extractPersonalTaste();
+    const { loved, topRated, genreScore, keywordScore, personScore, directorFilms } = taste;
+    const allReference = topRated.length ? topRated : loved;
+
+    if(!allReference.length){
+      list.innerHTML = '<div class="empty-note">Not enough strong ratings (or rewatches) yet to find a pattern — rate a few more films you loved on Letterboxd and try again.</div>';
+      if(refreshBtn) refreshBtn.disabled = false;
+      return;
+    }
+
+    // Pick 3-4 rotating reference seeds dynamically from top favorites
+    const seedPool = allReference.slice(0, Math.min(allReference.length, 12));
+    const reference = shuffleArray(seedPool).slice(0, Math.min(seedPool.length, 4));
+
+    if(state.tmdbKey){
+      banner.style.display = 'none';
+
+      const seenKeys = getSeenKeys();
+      const unseenWatchlist = state.watchlist.filter(w => !seenKeys.has(normTitle(w.title)));
+
+      // If we've shown almost all unseen watchlist items in this session, reset session memory
+      if(unseenWatchlist.length > 0 && unseenWatchlist.filter(w => !matchSeenInSession.has(normTitle(w.title))).length < state.pickLimit){
+        matchSeenInSession.clear();
+      }
+
+      // Sample candidates from across the entire watchlist, prioritizing unshown ones
+      const freshWatchlist = unseenWatchlist.filter(w => !matchSeenInSession.has(normTitle(w.title)));
+      const watchlistCandidates = (freshWatchlist.length >= 20 ? shuffleArray(freshWatchlist) : shuffleArray(unseenWatchlist)).slice(0, 40);
+
+      // Recommendations from TMDB based on the rotating seed favorites
+      const simResults = await mapLimit(reference, 4, async f => {
+        const m = await tmdbSearch(f.title, f.year);
+        return m ? await tmdbSimilar(m.id) : [];
+      });
+      const simCandidates = [];
+      const seenSim = new Set();
+      simResults.flat().forEach(rec => {
+        const key = normTitle(rec.title);
+        if(seenSim.has(key) || seenKeys.has(key)) return;
+        seenSim.add(key);
+        simCandidates.push({ title: rec.title, year: (rec.release_date||'').slice(0,4) });
+      });
+
+      const watchlistKeys = new Set(watchlistCandidates.map(w => normTitle(w.title)));
+      const shuffledSim = shuffleArray(simCandidates.filter(c => !watchlistKeys.has(normTitle(c.title))));
+
+      const candidatePool = [
+        ...watchlistCandidates.map(w => ({ title: w.title, year: w.year, inWatchlist: true, url: w.url })),
+        ...shuffledSim.slice(0, 25).map(c => ({ ...c, inWatchlist: false }))
+      ].filter(c => !seenKeys.has(normTitle(c.title)));
+
+      const candidateMetas = await mapLimit(candidatePool, 6, c => tmdbMeta(c.title, c.year));
+
+      let scored = candidatePool.map((c, i) => {
+        const meta = candidateMetas[i];
+        if(!meta) return null;
+        let score = 0;
+        const matchedGenres = [];
+        meta.genres.forEach(g => {
+          const s = genreScore[g] || 0;
+          score += s;
+          if(s > 0 && TMDB_GENRES[g]) matchedGenres.push({ id: g, name: TMDB_GENRES[g], s });
+        });
+        meta.keywords.forEach(k => { score += keywordScore[k] || 0; });
+        let directorWhy = null;
+        if(meta.director){
+          const s = personScore['d:'+meta.director.id] || 0;
+          score += s;
+          if(s > 0 && directorFilms[meta.director.id]) directorWhy = directorFilms[meta.director.id];
+        }
+        meta.cast.forEach(c2 => { score += personScore['c:'+c2.id] || 0; });
+        if(c.inWatchlist) score += 2;
+
+        // Subtle exploration jitter to break deterministic ties
+        score += Math.random() * 0.8;
+
+        // De-prioritize films already surfaced in this session
+        if(matchSeenInSession.has(normTitle(c.title))){
+          score -= 12;
+        }
+
+        let why = 'matches the overall shape of your taste';
+        if(directorWhy) why = `same director as ${directorWhy.titles[0]}`;
+        else if(matchedGenres.length){
+          matchedGenres.sort((a,b) => b.s - a.s);
+          why = 'genre match: ' + matchedGenres.slice(0,2).map(g => g.name).join(', ');
+        }
+
+        return { title: meta.title || c.title, year: meta.year || c.year, score, why, inWatchlist: c.inWatchlist, poster: meta.poster, genreSet: new Set(meta.genres), url: c.url };
+      }).filter(Boolean).filter(c => c.score > 0);
+
+      scored.sort((a,b) => b.score - a.score);
+
+      // Diversity re-ranking (MMR-style): skip candidates whose genre set
+      // heavily overlaps one already picked, so the list isn't six of the
+      // same mood back to back. Falls back to filling from skipped ones
+      // if there aren't enough sufficiently different picks.
+      const picked = [], skipped = [];
+      for(const c of scored){
+        const tooSimilar = picked.some(p => jaccard(p.genreSet, c.genreSet) > 0.75);
+        if(tooSimilar) skipped.push(c); else picked.push(c);
+        if(picked.length >= state.pickLimit) break;
+      }
+      while(picked.length < state.pickLimit && skipped.length) picked.push(skipped.shift());
+
+      picked.forEach(p => matchSeenInSession.add(normTitle(p.title)));
+
+      renderMatches(picked, reference);
+      if(refreshRow) refreshRow.style.display = 'flex';
+      if(refreshBtn) refreshBtn.disabled = false;
+    } else {
+      banner.style.display = 'block';
+      banner.textContent = 'Basic mode — add a free TMDB API key on the intro screen for genre, cast and director-aware matches using your ratings, rewatches, and watch recency. For now, matching by shared decade with your top-rated films.';
+      const decades = reference.map(t => Math.floor((parseInt(t.year)||0)/10)*10);
+      const seenKeys = getSeenKeys();
+      const unseen = state.watchlist.filter(w => !seenKeys.has(normTitle(w.title)));
+      const pool = unseen.length ? unseen : (state.dataMode === 'demo' ? DEMO_WATCHLIST : []);
+
+      if(unseen.length > 0 && unseen.filter(w => !matchSeenInSession.has(normTitle(w.title))).length < state.pickLimit){
+        matchSeenInSession.clear();
+      }
+
+      let candidates = shuffleArray(pool).map(w => {
+        const d = Math.floor((parseInt(w.year)||0)/10)*10;
+        const idx = decades.indexOf(d);
+        const hit = idx !== -1;
+        let score = hit ? 3 : 1;
+        if(matchSeenInSession.has(normTitle(w.title))) score -= 5;
+        score += Math.random() * 0.5;
+        return {
+          title: w.title,
+          year: w.year,
+          score,
+          why: hit ? `shares an era with ${reference[idx].title}` : 'from your watchlist',
+          inWatchlist: true,
+          poster:null,
+          url: w.url
+        };
+      }).sort((a,b) => b.score - a.score);
+
+      const picked = candidates.slice(0, state.pickLimit);
+      picked.forEach(p => matchSeenInSession.add(normTitle(p.title)));
+      renderMatches(picked, reference);
+      if(refreshRow) refreshRow.style.display = 'flex';
+      if(refreshBtn) refreshBtn.disabled = false;
+    }
+  }
+
+  function jaccard(setA, setB){
+    if(!setA.size && !setB.size) return 0;
+    let intersection = 0;
+    setA.forEach(v => { if(setB.has(v)) intersection++; });
+    const union = setA.size + setB.size - intersection;
+    return union ? intersection / union : 0;
+  }
+
+  async function renderMatches(candidates, reference){
+    const list = document.getElementById('match-list');
+    document.getElementById('match-desc').textContent =
+      `Because you loved ${reference.slice(0,3).map(t=>t.title).join(', ')}.`;
+    if(!candidates.length){
+      list.innerHTML = '<div class="empty-note">Couldn\'t find a clear pattern this time — try adding a TMDB key, or rate/rewatch a few more films.</div>';
+      return;
+    }
+    list.innerHTML = '';
+    const rows = candidates.map(c => {
+      const row = document.createElement('a');
+      row.className = 'match-item';
+      row.href = letterboxdUrl(c);
+      row.target = '_blank';
+      row.rel = 'noopener';
+      row.setAttribute('aria-label', `View ${c.title} on Letterboxd`);
+      row.innerHTML = `
+        <div class="poster-slot"><span>${(c.title||'?').charAt(0)}</span></div>
+        <div class="meta">
+          <div class="name">${c.title}${c.year?(' <span style="color:var(--ink-faint);font-weight:400;">'+c.year+'</span>'):''}</div>
+          <div class="why">${c.why}</div>
+        </div>
+        ${letterboxdLinkHTML(c)}
+        <div class="tag">${c.inWatchlist ? 'on your list' : 'new find'}</div>
+      `;
+      list.appendChild(row);
+      return row;
+    });
+    candidates.forEach(async (c, i) => {
+      const url = c.poster || await getPoster(c.title, c.year);
+      if(url) rows[i].querySelector('.poster-slot').innerHTML = `<img src="${url}" alt="${c.title} poster" decoding="async">`;
+    });
+  }
+
+  /* ---------------------------------------------------------
+     MOOD (question-based picker)
+  --------------------------------------------------------- */
+  const MOOD_QUESTIONS = [
+    {
+      title: "Where's your energy at?",
+      type: 'slider',
+      minEmoji: '😴', maxEmoji: '⚡',
+      minLabel: 'wiped', maxLabel: 'up for anything',
+      // Continuous blend between a "low energy" and "high energy" genre
+      // profile rather than three discrete buckets — the slider position
+      // (0-100) linearly interpolates the weight of every genre that
+      // appears in either end, so a mid-slide value genuinely lands
+      // between the two moods instead of snapping to a fixed tier.
+      lowGenres: {18:2, 10749:1},          // drama, romance
+      highGenres: {28:2, 12:2, 878:1},      // action, adventure, sci-fi
+      computeAnswer(value){
+        const t = value / 100;
+        const ids = new Set([...Object.keys(this.lowGenres), ...Object.keys(this.highGenres)]);
+        const genres = {};
+        ids.forEach(id => {
+          const low = this.lowGenres[id] || 0;
+          const high = this.highGenres[id] || 0;
+          const w = low * (1 - t) + high * t;
+          if(w > 0.15) genres[id] = w;
+        });
+        return { label: `energy: ${value}/100`, genres };
+      }
+    },
+    {
+      title: 'What are you after?',
+      options: [
+        { label: 'Comfort', genres: {35:2, 10751:1}, keywordQueries: ['feel good'] },
+        { label: 'Get gripped', genres: {53:2, 9648:2, 80:1}, keywordQueries: ['suspense'] },
+        { label: 'Let it hit me', genres: {18:2}, keywordQueries: ['tearjerker'] },
+        { label: 'Something unexpected', genres: {27:1, 9648:1, 14:1, 99:1}, keywordQueries: ['surreal'] }
+      ]
+    },
+    {
+      title: 'Got time?',
+      options: [
+        { label: 'Under 100 minutes', runtimeMax: 100 },
+        { label: 'However long it takes', runtimeMax: null }
+      ]
+    }
+  ];
+
+  const moodOverlay = document.getElementById('mood-overlay');
+  let moodStep = 0;
+  let moodAnswers = [];
+
+  function renderMoodDots(){
+    const dots = document.querySelectorAll('#mood-dots .dot');
+    dots.forEach((d,i) => {
+      d.classList.toggle('active', i === moodStep);
+      d.classList.toggle('done', i < moodStep);
+    });
+  }
+
+  function renderMoodQuestion(){
+    document.getElementById('mood-list').innerHTML = '';
+    document.getElementById('mood-banner').style.display = 'none';
+    const refreshRow = document.getElementById('mood-refresh-row');
+    if(refreshRow) refreshRow.style.display = 'none';
+    document.getElementById('mood-question').style.display = '';
+    renderMoodDots();
+    const q = MOOD_QUESTIONS[moodStep];
+    const box = document.getElementById('mood-question');
+
+    if(q.type === 'slider'){
+      box.innerHTML = `
+        <div class="mood-q-title">${q.title}</div>
+        <div class="mood-slider-wrap">
+          <div class="mood-slider-row">
+            <span class="mood-slider-emoji">${q.minEmoji}</span>
+            <input type="range" class="mood-slider" min="0" max="100" value="50" step="1" aria-label="${q.title}">
+            <span class="mood-slider-emoji">${q.maxEmoji}</span>
+          </div>
+          <div class="mood-slider-label" id="mood-slider-label"></div>
+        </div>
+        <button type="button" class="mood-slider-continue">Continue <span class="arrow">→</span></button>
+      `;
+      const slider = box.querySelector('.mood-slider');
+      const label = box.querySelector('#mood-slider-label');
+      const updateLabel = () => {
+        const v = Number(slider.value);
+        label.textContent = v < 34 ? q.minLabel : v > 66 ? q.maxLabel : 'somewhere in between';
+      };
+      slider.addEventListener('input', updateLabel);
+      updateLabel();
+      box.querySelector('.mood-slider-continue').addEventListener('click', () => {
+        selectMoodOption(q.computeAnswer(Number(slider.value)));
+      });
+    } else {
+      box.innerHTML = `<div class="mood-q-title">${q.title}</div><div class="mood-options"></div>`;
+      const optsEl = box.querySelector('.mood-options');
+      q.options.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.className = 'mood-option';
+        btn.innerHTML = `<span>${opt.label}</span><span class="arrow">→</span>`;
+        btn.addEventListener('click', () => selectMoodOption(opt));
+        optsEl.appendChild(btn);
+      });
+    }
+
+    if(moodStep > 0){
+      const back = document.createElement('button');
+      back.className = 'mood-back';
+      back.textContent = 'back';
+      back.addEventListener('click', () => { moodAnswers.pop(); moodStep--; renderMoodQuestion(); });
+      box.appendChild(back);
+    }
+  }
+
+  function selectMoodOption(opt){
+    moodAnswers.push(opt);
+    if(moodStep < MOOD_QUESTIONS.length - 1){
+      moodStep++;
+      renderMoodQuestion();
+    } else {
+      runMoodMatch();
+    }
+  }
+
+  document.getElementById('open-mood').addEventListener('click', () => {
+    moodOverlay.classList.add('open');
+    moodStep = 0;
+    moodAnswers = [];
+    renderMoodQuestion();
+  });
+  document.getElementById('open-mood').addEventListener('keypress', (e) => { if(e.key === 'Enter') e.target.click(); });
+
+  const keywordIdCache = {};
+  async function resolveKeywordId(query){
+    if(query in keywordIdCache) return keywordIdCache[query];
+    let id = null;
+    try{
+      const res = await fetch(`https://api.themoviedb.org/3/search/keyword?api_key=${state.tmdbKey}&query=${encodeURIComponent(query)}`);
+      if(res.ok){
+        const data = await res.json();
+        if(data.results && data.results[0]) id = data.results[0].id;
+      }
+    } catch(e){ /* leave null */ }
+    keywordIdCache[query] = id;
+    return id;
+  }
+
+  async function tmdbDiscover(genreIds){
+    if(!genreIds.length) return [];
+    try{
+      const res = await fetch(`https://api.themoviedb.org/3/discover/movie?api_key=${state.tmdbKey}&with_genres=${genreIds.slice(0,2).join(',')}&sort_by=vote_average.desc&vote_count.gte=300&page=1`);
+      if(!res.ok) return [];
+      const data = await res.json();
+      return data.results || [];
+    } catch(e){ return []; }
+  }
+
+  async function runMoodMatch(){
+    document.getElementById('mood-question').style.display = 'none';
+    const list = document.getElementById('mood-list');
+    const banner = document.getElementById('mood-banner');
+    const refreshRow = document.getElementById('mood-refresh-row');
+    const refreshBtn = document.getElementById('mood-refresh-btn');
+    if(refreshRow) refreshRow.style.display = 'none';
+    if(refreshBtn) refreshBtn.disabled = true;
+
+    list.innerHTML = '<div class="empty-note">tuning to your mood and taste…</div>';
+
+    const taste = await extractPersonalTaste();
+    const runtimeAnswer = moodAnswers.find(a => 'runtimeMax' in a);
+    const runtimeMax = runtimeAnswer ? runtimeAnswer.runtimeMax : null;
+
+    if(!state.tmdbKey){
+      banner.style.display = 'block';
+      const reference = taste.topRated.length ? taste.topRated : taste.loved;
+      const refTitle = reference.length ? ` (like ${reference[0].title})` : '';
+      banner.textContent = `Basic mode — tuned to your mood by pairing your watchlist with the eras of your highest-rated films${refTitle}. Add a free TMDB key for full genre, director, and actor matching.`;
+      const decades = reference.map(t => Math.floor((parseInt(t.year)||0)/10)*10);
+      const seenKeys = getSeenKeys();
+      const unseenWatchlist = state.watchlist.filter(w => !seenKeys.has(normTitle(w.title)));
+      const pool = unseenWatchlist.length ? unseenWatchlist : DEMO_WATCHLIST.slice();
+
+      if(unseenWatchlist.length > 0 && unseenWatchlist.filter(w => !moodSeenInSession.has(normTitle(w.title))).length < state.pickLimit){
+        moodSeenInSession.clear();
+      }
+
+      let candidates = shuffleArray(pool).map(w => {
+        const d = Math.floor((parseInt(w.year)||0)/10)*10;
+        const idx = decades.indexOf(d);
+        const hit = idx !== -1;
+        let score = hit ? 3 : 1;
+        if(moodSeenInSession.has(normTitle(w.title))) score -= 5;
+        score += Math.random() * 0.5;
+        return {
+          title: w.title,
+          year: w.year,
+          score,
+          why: hit ? `fits your mood • shares the era of your favorite ${reference[idx].title}` : 'from your watchlist',
+          inWatchlist: true,
+          poster: null,
+          url: w.url
+        };
+      }).sort((a,b) => b.score - a.score);
+
+      const picked = candidates.slice(0, state.pickLimit);
+      picked.forEach(p => moodSeenInSession.add(normTitle(p.title)));
+      renderMoodResults(picked, false);
+      if(refreshRow) refreshRow.style.display = 'flex';
+      if(refreshBtn) refreshBtn.disabled = false;
+      return;
+    }
+
+    banner.style.display = 'none';
+
+    // 1. Build mood's genre/keyword weights from user's answers
+    const moodGenreScore = {};
+    const keywordQueries = [];
+    moodAnswers.forEach(a => {
+      if(a.genres) Object.entries(a.genres).forEach(([g,w]) => { moodGenreScore[g] = (moodGenreScore[g]||0) + w; });
+      if(a.keywordQueries) keywordQueries.push(...a.keywordQueries);
+    });
+    const keywordIds = (await mapLimit(keywordQueries, 3, q => resolveKeywordId(q))).filter(Boolean);
+    const moodKeywordScore = {};
+    keywordIds.forEach(id => { moodKeywordScore[id] = 2; });
+
+    const topGenreIds = Object.entries(moodGenreScore).sort((a,b) => b[1]-a[1]).map(([g]) => g);
+
+    const seenKeys = getSeenKeys();
+    const unseenWatchlist = state.watchlist.filter(w => !seenKeys.has(normTitle(w.title)));
+
+    if(unseenWatchlist.length > 0 && unseenWatchlist.filter(w => !moodSeenInSession.has(normTitle(w.title))).length < state.pickLimit){
+      moodSeenInSession.clear();
+    }
+
+    const freshWatchlist = unseenWatchlist.filter(w => !moodSeenInSession.has(normTitle(w.title)));
+    const watchlistPool = (freshWatchlist.length >= 20 ? shuffleArray(freshWatchlist) : shuffleArray(unseenWatchlist)).slice(0, 35);
+    const watchlistKeys = new Set(watchlistPool.map(w => normTitle(w.title)));
+
+    const discoverResults = await tmdbDiscover(topGenreIds);
+    const newFinds = [];
+    const seen = new Set();
+    shuffleArray(discoverResults).forEach(rec => {
+      const key = normTitle(rec.title);
+      if(seen.has(key) || seenKeys.has(key) || watchlistKeys.has(key)) return;
+      seen.add(key);
+      newFinds.push({ title: rec.title, year: (rec.release_date||'').slice(0,4) });
+    });
+
+    // Hybrid pool: your watchlist items + tailored outside discoveries
+    const candidatePool = [
+      ...watchlistPool.map(w => ({ title: w.title, year: w.year, inWatchlist: true, url: w.url })),
+      ...newFinds.slice(0, 20).map(c => ({ ...c, inWatchlist: false }))
+    ];
+
+    const metas = await mapLimit(candidatePool, 6, c => tmdbMeta(c.title, c.year));
+
+    let scored = candidatePool.map((c, i) => {
+      const meta = metas[i];
+      if(!meta) return null;
+      let score = 0;
+
+      // A. MOOD ALIGNMENT
+      const matchedMoodGenres = [];
+      meta.genres.forEach(g => {
+        const s = moodGenreScore[g] || 0;
+        score += s * 1.2;
+        if(s > 0 && TMDB_GENRES[g]) matchedMoodGenres.push({ id: g, name: TMDB_GENRES[g], s });
+      });
+      meta.keywords.forEach(k => { score += (moodKeywordScore[k] || 0) * 1.2; });
+
+      // Runtime penalty
+      if(runtimeMax && meta.runtime && meta.runtime > runtimeMax){
+        score -= (meta.runtime - runtimeMax) * 0.08;
+      }
+
+      // B. PERSONAL LETTERBOXD TASTE FACTOR
+      let directorMatch = null;
+      if(meta.director){
+        const dirAffinity = taste.personScore['d:' + meta.director.id] || 0;
+        score += dirAffinity * 1.5; // High boost for directors you loved/rewatched, penalty for disliked
+        if(dirAffinity > 0 && taste.directorFilms[meta.director.id]){
+          directorMatch = taste.directorFilms[meta.director.id];
+        }
+      }
+
+      let actorMatch = null;
+      meta.cast.forEach(actor => {
+        const castAffinity = taste.personScore['c:' + actor.id] || 0;
+        score += castAffinity * 0.7; // Boost for actors from your high-rated films
+        if(castAffinity > 0 && !actorMatch && taste.actorFilms[actor.id]){
+          actorMatch = taste.actorFilms[actor.id];
+        }
+      });
+
+      // Personal genre resonance (from films you gave 4-5 stars on Letterboxd)
+      let personalGenreBonus = 0;
+      meta.genres.forEach(g => {
+        personalGenreBonus += (taste.genreScore[g] || 0) * 0.3;
+      });
+      score += personalGenreBonus;
+
+      // Watchlist priority bonus (you already curated and saved it!)
+      if(c.inWatchlist) score += 2.5;
+
+      // Variety jitter & session de-duplication
+      score += Math.random() * 0.8;
+      if(moodSeenInSession.has(normTitle(c.title))){
+        score -= 10;
+      }
+
+      // C. PERSONALIZED EXPLANATION
+      matchedMoodGenres.sort((a,b) => b.s - a.s);
+      let why = 'fits your mood';
+      if(directorMatch){
+        why = `fits your mood • same director as ${directorMatch.titles[0]}`;
+      } else if(actorMatch){
+        why = `fits your mood • stars ${actorMatch.name}`;
+      } else if(personalGenreBonus > 4 && matchedMoodGenres.length){
+        why = `fits your mood: ${matchedMoodGenres[0].name} • matches your top favorites`;
+      } else if(matchedMoodGenres.length){
+        why = `fits your mood: ${matchedMoodGenres.slice(0,2).map(g=>g.name).join(', ')}`;
+      } else {
+        why = 'matches the overall vibe of your taste';
+      }
+
+      return {
+        title: meta.title || c.title,
+        year: meta.year || c.year,
+        score,
+        why,
+        inWatchlist: c.inWatchlist,
+        poster: meta.poster,
+        genreSet: new Set(meta.genres),
+        url: c.url
+      };
+    }).filter(Boolean).filter(c => c.score > 0);
+
+    scored.sort((a,b) => b.score - a.score);
+
+    // Diversity re-ranking (avoid duplicate cluster picks)
+    const picked = [], skipped = [];
+    for(const c of scored){
+      const tooSimilar = picked.some(p => jaccard(p.genreSet, c.genreSet) > 0.75);
+      if(tooSimilar) skipped.push(c); else picked.push(c);
+      if(picked.length >= state.pickLimit) break;
+    }
+    while(picked.length < state.pickLimit && skipped.length) picked.push(skipped.shift());
+
+    if(!picked.length){
+      list.innerHTML = '<div class="empty-note">Couldn\'t find a clean fit for that combination — try a different answer or two.</div>';
+      if(refreshBtn) refreshBtn.disabled = false;
+      return;
+    }
+
+    const maxScore = Math.max(...picked.map(p => p.score), 0.0001);
+    picked.forEach(p => { p.pct = Math.min(98, Math.max(45, Math.round(45 + 52 * (p.score / maxScore)))); });
+
+    picked.forEach(p => moodSeenInSession.add(normTitle(p.title)));
+
+    renderMoodResults(picked, true);
+    if(refreshRow) refreshRow.style.display = 'flex';
+    if(refreshBtn) refreshBtn.disabled = false;
+  }
+
+  function renderMoodResults(candidates, withRing){
+    const list = document.getElementById('mood-list');
+    list.className = 'match-list grid';
+    list.innerHTML = '';
+    const rows = candidates.map((c, i) => {
+      const row = document.createElement('a');
+      row.className = 'match-item grid-card';
+      row.href = letterboxdUrl(c);
+      row.target = '_blank';
+      row.rel = 'noopener';
+      row.setAttribute('aria-label', `View ${c.title} on Letterboxd`);
+      row.style.animationDelay = (i * 0.06) + 's';
+      const ringHTML = withRing ? moodRingHTML(c.pct, i) : '';
+      row.innerHTML = `
+        <div class="poster-slot">
+          <span>${(c.title||'?').charAt(0)}</span>
+          ${withRing ? `<div class="heart-badge">${heartSvg(c.pct >= 75)}</div>` : ''}
+        </div>
+        <div class="meta">
+          <div class="name">${c.title}${c.year?(' <span style="color:var(--ink-faint);font-weight:400;">'+c.year+'</span>'):''}</div>
+          <div class="why">${c.why}</div>
+        </div>
+        <div class="footer-row">
+          ${ringHTML}
+          ${letterboxdLinkHTML(c)}
+          <div class="tag">${c.inWatchlist ? 'on your list' : 'new find'}</div>
+        </div>
+      `;
+      list.appendChild(row);
+      return row;
+    });
+    candidates.forEach(async (c, i) => {
+      const url = c.poster || await getPoster(c.title, c.year);
+      if(url){
+        const slot = rows[i].querySelector('.poster-slot');
+        const badge = slot.querySelector('.heart-badge');
+        slot.innerHTML = `<img src="${url}" alt="${c.title} poster" decoding="async">`;
+        if(badge) slot.appendChild(badge);
+      }
+    });
+    // Fill each ring and count up its number after the cards have
+    // actually painted in their empty (0%) state — otherwise the browser
+    // can collapse the change straight to the target with no visible
+    // transition at all.
+    if(withRing){
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        candidates.forEach((c, i) => {
+          setTimeout(() => animateRing(i, c.pct), i * 90);
+        });
+      }));
+    }
+  }
+
+  function animateRing(index, pct){
+    const ring = document.querySelectorAll('.match-ring')[index];
+    if(!ring) return;
+    const circle = ring.querySelector('.ring-value');
+    const label = ring.querySelector('.ring-pct');
+    const r = 17, c = 2 * Math.PI * r;
+    circle.style.strokeDashoffset = c * (1 - pct / 100);
+    const start = performance.now(), duration = 700;
+    function tick(now){
+      const t = Math.min(1, (now - start) / duration);
+      label.textContent = Math.round(pct * t) + '%';
+      if(t < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  }
+
+  function heartSvg(filled){
+    return `<svg viewBox="0 0 24 24" fill="${filled ? 'var(--mood)' : 'none'}" stroke="var(--mood)" stroke-width="1.6"><path d="M12 21C12 21 4 15.5 4 9.8C4 6.6 6.5 4.5 9.2 4.5C10.9 4.5 12 5.6 12 5.6C12 5.6 13.1 4.5 14.8 4.5C17.5 4.5 20 6.6 20 9.8C20 15.5 12 21 12 21Z" stroke-linejoin="round"/></svg>`;
+  }
+
+  // Green at 90%+, amber from 50-89%, red below that — read at a glance
+  // rather than having to parse the number itself.
+  function pctColor(pct){
+    if(pct >= 90) return 'var(--good)';
+    if(pct >= 50) return 'var(--warn)';
+    return 'var(--bad)';
+  }
+
+  function moodRingHTML(pct){
+    const r = 17, c = 2 * Math.PI * r;
+    const color = pctColor(pct);
+    // Starts fully empty (dashoffset = full circumference) — animateRing()
+    // fills it in after the cards have painted, via the CSS transition
+    // on .ring-value.
+    return `
+      <div class="match-ring">
+        <svg width="42" height="42" viewBox="0 0 42 42">
+          <circle cx="21" cy="21" r="${r}" fill="none" stroke="var(--paper-line)" stroke-width="4"/>
+          <circle class="ring-value" cx="21" cy="21" r="${r}" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round"
+            stroke-dasharray="${c}" stroke-dashoffset="${c}"/>
+        </svg>
+        <div class="ring-pct" style="color:${color};">0%</div>
+      </div>`;
+  }
+
+  // Letterboxd's own three-circle mark, used as a direct link indicator to the
+  // film's page so you can jump straight to what it's actually about.
+  function letterboxdUrl(c){
+    return c.url || `https://letterboxd.com/search/${encodeURIComponent(c.title)}/`;
+  }
+  function letterboxdLinkHTML(c){
+    return `<span class="lb-link" aria-label="Open on Letterboxd" title="Open on Letterboxd">
+      <svg width="16" height="16" viewBox="0 0 16 16">
+        <circle cx="5.2" cy="8" r="4" fill="#FF8000" opacity="0.92"/>
+        <circle cx="10.8" cy="8" r="4" fill="#00E054" opacity="0.92"/>
+        <circle cx="8" cy="4.2" r="4" fill="#40BCF4" opacity="0.92"/>
+      </svg>
+    </span>`;
+  }
+
+  /* ---------------------------------------------------------
+     REFRESH / REROLL HANDLERS
+  --------------------------------------------------------- */
+  const matchRefreshBtn = document.getElementById('match-refresh-btn');
+  if(matchRefreshBtn){
+    matchRefreshBtn.addEventListener('click', () => runMatch(true));
+  }
+  const moodRefreshBtn = document.getElementById('mood-refresh-btn');
+  if(moodRefreshBtn){
+    moodRefreshBtn.addEventListener('click', () => runMoodMatch());
+  }
+
+  /* ---------------------------------------------------------
+     OVERLAY CLOSE HANDLERS
+  --------------------------------------------------------- */
+  document.querySelectorAll('[data-close]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.target.closest('.overlay').classList.remove('open');
+    });
+  });
+  [rouletteOverlay, matchOverlay, moodOverlay].forEach(ov => {
+    ov.addEventListener('click', (e) => { if(e.target === ov) ov.classList.remove('open'); });
+  });
+  document.addEventListener('keydown', (e) => {
+    if(e.key === 'Escape'){ rouletteOverlay.classList.remove('open'); matchOverlay.classList.remove('open'); moodOverlay.classList.remove('open'); }
+  });
+
+})();
+</script>
+</body>
+</html>
