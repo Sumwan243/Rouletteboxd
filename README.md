@@ -46,3 +46,9 @@ cd Rouletteboxd
 - [JSZip](https://stuk.github.io/jszip/) for client-side Letterboxd zip extraction
 - [The Movie Database (TMDB) API](https://www.themoviedb.org/) for posters, cast, crew, and recommendations
 - Letterboxd direct linking
+
+## How to use
+
+I made it more convenient by deploying it below
+
+https://rouletteboxd.ethiodeploy.com/
