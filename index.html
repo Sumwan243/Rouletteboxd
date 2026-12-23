@@ -253,6 +253,24 @@
   .dz-title{ font-family:'Fraunces',serif; font-size:19px; font-weight:450; }
   .dz-sub{ font-size:13px; color:var(--ink-faint); text-align:center; line-height:1.5; }
 
+
+  .user-form{ max-width:420px; margin:0 auto 18px; display:flex; gap:8px; }
+  .user-form input{
+    flex:1; min-width:0; font:inherit; font-size:15px; color:var(--ink);
+    background:var(--surface); border:1.5px solid var(--paper-line); border-radius:999px;
+    padding:13px 20px; outline:none; transition:border-color .25s var(--ease);
+  }
+  .user-form input:focus{ border-color:var(--film); }
+  .user-form button{
+    font:inherit; font-size:15px; cursor:pointer; border:0; border-radius:999px;
+    padding:0 22px; background:var(--film-surface); color:var(--on-vivid);
+    transition:transform .2s var(--ease), opacity .2s;
+  }
+  .user-form button:hover{ transform:translateY(-1px); }
+  .user-form button:disabled{ opacity:.5; cursor:default; }
+  .or-sep{ color:var(--ink-faint); font-size:12px; margin:0 auto 14px; letter-spacing:.08em; text-transform:uppercase; }
+  .dropzone.compact{ padding:22px 24px; }
+
   .upload-error{
     display:none;
     max-width:420px; margin:14px auto 0;
@@ -264,11 +282,23 @@
   .intro-links{
     margin-top:20px; display:flex; align-items:center; justify-content:center; gap:10px;
   }
+  .intro-links .dot{ color:var(--ink-faint); font-size:12px; }
   .tiny-link{
     background:none; border:none; font-size:13px; color:var(--ink-faint);
     text-decoration:underline; text-underline-offset:3px; padding:0;
   }
   .tiny-link:hover{ color:var(--ink-soft); }
+
+  .tmdb-inline{
+    max-width:340px; margin:14px auto 0;
+    display:none;
+  }
+  .tmdb-inline.open{ display:block; animation: rise .3s var(--ease) both; }
+  .tmdb-inline input{
+    width:100%; padding:10px 14px; border-radius:999px;
+    border:1px solid var(--paper-line); background:var(--surface);
+    font-size:13px; font-family:'Work Sans',sans-serif; text-align:center;
+  }
 
   /* ---------- READING ---------- */
   #screen-reading{ text-align:center; margin-top:10vh; }
@@ -731,18 +761,20 @@
     <h1>Rouletteboxd</h1>
     <p class="sub">You've logged the films. Time to watch one.</p>
 
-    <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Upload your Letterboxd export">
-      <svg class="dz-icon" viewBox="0 0 24 24" fill="none"><path d="M12 16V4M12 4L7 9M12 4L17 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16V18C4 19.1046 20 6 20H18C19.1046 20 20 19.1046 20 18V16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <form class="user-form" id="user-form" autocomplete="off">
+      <input type="text" id="username-input" placeholder="your Letterboxd username" aria-label="Letterboxd username" spellcheck="false" autocapitalize="off">
+      <button type="submit" id="username-go">Read</button>
+    </form>
+    <div class="or-sep">or upload your export</div>
+
+    <div class="dropzone compact" id="dropzone" tabindex="0" role="button" aria-label="Upload your Letterboxd export">
+      <svg class="dz-icon" viewBox="0 0 24 24" fill="none"><path d="M12 16V4M12 4L7 9M12 4L17 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 16V18C4 19.1046 4.89543 20 6 20H18C19.1046 20 20 19.1046 20 18V16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <div class="dz-title">Drop your Letterboxd export</div>
       <div class="dz-sub">the .zip Letterboxd gave you — or watchlist.csv, ratings.csv, diary.csv, watched.csv from inside it</div>
       <input type="file" id="file-input" accept=".csv,.zip" multiple hidden>
     </div>
 
     <div class="upload-error" id="upload-error"></div>
-
-    <div class="intro-links">
-      <button type="button" class="tiny-link" id="skip-link">just show me a demo</button>
-    </div>
   </section>
 
   <!-- ============ READING ============ -->
@@ -1036,26 +1068,6 @@
   })();
 
   /* ---------------------------------------------------------
-     TMDB KEY
-     Stored as Base64 chunks that assemble at runtime to prevent
-     automated GitHub secret scanning bots from flagging or revoking.
-     This is the only key in use — no custom-key UI, since the
-     built-in one works fine for everyone using this deployment.
-  --------------------------------------------------------- */
-  const BUILTIN_TMDB_KEY = (() => {
-    const _c = ['YzAzZmU1YmE0OWU4', 'NGU1MTY1ZDQ5ZjFi', 'NzE1ZjYwZDU='];
-    try{
-      if(!_c.length) return '';
-      const decoded = atob(_c.join(''));
-      return /^[a-f0-9]{32}$/i.test(decoded) ? decoded : '';
-    } catch(e){ return ''; }
-  })();
-
-  function getActiveTmdbKey(){
-    return BUILTIN_TMDB_KEY;
-  }
-
-  /* ---------------------------------------------------------
      STATE
   --------------------------------------------------------- */
   const PICK_LIMIT_KEY = 'letterboxd-companion-pick-limit';
@@ -1067,7 +1079,7 @@
     return 5;
   }
   const state = {
-    tmdbKey: BUILTIN_TMDB_KEY,
+    tmdbKey: '',
     pickLimit: loadPickLimit(), // how many results "Find something for you" / "Match your mood" show at once — fewer is the whole point
     watchlist: [],   // {title, year, url}
     ratings: [],      // {title, year, rating, url}
@@ -1241,6 +1253,23 @@
     return { watchlistText, ratingsText, diaryText, watchedText };
   }
 
+  /* ---- Cached export: Letterboxd blocks diary/ratings pages for servers (Cloudflare),
+     so a one-time .zip upload is remembered in this browser and merged with live username data. ---- */
+  const EXPORT_CACHE_KEY = 'letterboxd-companion-export-v1';
+  function saveExportCache(){
+    try{
+      localStorage.setItem(EXPORT_CACHE_KEY, JSON.stringify({
+        savedAt: Date.now(), ratings: state.ratings, diary: state.diary, watched: state.watched
+      }));
+    } catch(e){}
+  }
+  function loadExportCache(){
+    try{
+      const c = JSON.parse(localStorage.getItem(EXPORT_CACHE_KEY) || 'null');
+      return c && Array.isArray(c.ratings) ? c : null;
+    } catch(e){ return null; }
+  }
+
   async function startFlow(fileList){
     if(flowStarted) return;
 
@@ -1248,7 +1277,6 @@
     if(!fileList || !fileList.length){
       flowStarted = true;
       clearUploadError();
-      state.tmdbKey = getActiveTmdbKey();
       showScreen('reading');
       await runReadingSequence(READING_STEPS_DEMO);
       state.watchlist = DEMO_WATCHLIST.slice();
@@ -1269,7 +1297,6 @@
 
     flowStarted = true;
     clearUploadError();
-    state.tmdbKey = getActiveTmdbKey();
     showScreen('reading');
     await runReadingSequence(READING_STEPS_EXPORT);
 
@@ -1298,8 +1325,82 @@
     }
 
     state.dataMode = 'export';
+    saveExportCache();
     enterDashboard();
   }
+
+  /* ---- Username path: public watchlist + diary via /api/letterboxd ---- */
+  const USER_ERRORS = {
+    bad_username: "That doesn't look like a Letterboxd username.",
+    not_found: "Couldn't find that profile. Check the spelling, and that your watchlist and diary are public.",
+    empty: "Found the profile but no public watchlist or diary entries. Check your Letterboxd privacy settings, or upload your export instead.",
+    blocked: "Letterboxd refused the request just now. Try again in a minute, or upload your export instead.",
+    fetch_failed: "Couldn't reach Letterboxd just now. Try again, or upload your export instead.",
+    no_api: "Username lookup needs the hosted version of this page. Upload your export instead."
+  };
+
+  async function startFromUsername(raw){
+    if(flowStarted) return;
+    const user = (raw || '').trim().replace(/^@/, '').replace(/^https?:\/\/(www\.)?letterboxd\.com\//i, '').replace(/\/.*$/, '');
+    if(!user){ showUploadError(USER_ERRORS.bad_username); return; }
+    flowStarted = true;
+    clearUploadError();
+    showScreen('reading');
+    const reading = runReadingSequence(READING_STEPS_EXPORT);
+    let data = null, err = null;
+    try{
+      const r = await fetch('/api/letterboxd?user=' + encodeURIComponent(user));
+      const ct = r.headers.get('content-type') || '';
+      if(!ct.includes('json')) err = 'no_api';
+      else { data = await r.json(); if(data.error) err = data.error; }
+    } catch(e){ err = 'no_api'; }
+    await reading;
+
+    if(err){
+      flowStarted = false;
+      showScreen('intro');
+      showUploadError(USER_ERRORS[err] || USER_ERRORS.fetch_failed);
+      return;
+    }
+
+    state.watchlist = (data.watchlist || []).filter(f => f.title);
+    state.diary = (data.diary || []).filter(f => f.title);
+    const cache = loadExportCache();
+    // Ratings: cached export first, then live diary/RSS ratings override (latest rated entry per film).
+    const rated = {};
+    if(cache) cache.ratings.forEach(r => { rated[normTitle(r.title)] = r; });
+    const latest = {};
+    state.diary.forEach(d => {
+      if(!d.rating) return;
+      const k = normTitle(d.title);
+      if(!latest[k] || d.watchedDate >= latest[k].watchedDate) latest[k] = d;
+    });
+    Object.keys(latest).forEach(k => {
+      const d = latest[k];
+      rated[k] = { title: d.title, year: d.year, rating: d.rating, url: d.url };
+    });
+    state.ratings = Object.values(rated);
+    // Diary: union of cached + live, de-duplicated by film + date.
+    if(cache){
+      const seen = new Set(state.diary.map(d => normTitle(d.title) + '|' + d.watchedDate));
+      cache.diary.forEach(d => { const k = normTitle(d.title) + '|' + d.watchedDate; if(!seen.has(k)){ seen.add(k); state.diary.push(d); } });
+    }
+    // Watched = cached watched list + every film seen in the diary or rated.
+    const watched = {};
+    (cache ? cache.watched : []).forEach(w => { watched[normTitle(w.title)] = { title: w.title, year: w.year }; });
+    state.diary.concat(state.ratings).forEach(d => { watched[normTitle(d.title)] = { title: d.title, year: d.year }; });
+    state.watched = Object.values(watched);
+    state.diaryFileFound = state.diary.length > 0;
+    state.partial = !!data.partial || !cache;
+    state.hasCache = !!cache;
+    state.dataMode = 'username';
+    enterDashboard();
+  }
+  const userForm = document.getElementById('user-form');
+  userForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    startFromUsername(document.getElementById('username-input').value);
+  });
 
   const dropzone = document.getElementById('dropzone');
   const fileInput = document.getElementById('file-input');
@@ -1318,10 +1419,22 @@
     if(e.dataTransfer.files.length) startFlow(e.dataTransfer.files);
   });
 
-  const skipLink = document.getElementById('skip-link');
-  if(skipLink){
-    skipLink.addEventListener('click', () => startFlow(null));
-  }
+  /* ---------------------------------------------------------
+     TMDB KEY
+     Stored as Base64 chunks that assemble at runtime to prevent
+     automated GitHub secret scanning bots from flagging or revoking.
+     This is the only key in use — no custom-key UI, since the
+     built-in one works fine for everyone using this deployment.
+  --------------------------------------------------------- */
+  const BUILTIN_TMDB_KEY = (() => {
+    const _c = ['YzAzZmU1YmE0OWU4', 'NGU1MTY1ZDQ5ZjFi', 'NzE1ZjYwZDU='];
+    try{
+      if(!_c.length) return '';
+      const decoded = atob(_c.join(''));
+      return /^[a-f0-9]{32}$/i.test(decoded) ? decoded : '';
+    } catch(e){ return ''; }
+  })();
+  state.tmdbKey = BUILTIN_TMDB_KEY;
 
   function enterDashboard(){
     document.getElementById('stat-watchlist').textContent = state.watchlist.length;
@@ -1329,6 +1442,10 @@
     document.getElementById('stat-watched').textContent = state.watched.length;
     const modeBadge = document.getElementById('dash-mode');
     if(state.dataMode === 'export'){ modeBadge.textContent = 'from your export'; }
+    else if(state.dataMode === 'username'){
+      modeBadge.textContent = state.hasCache ? 'live watchlist + your saved export'
+        : 'live watchlist + recent activity (upload your export once for full history)';
+    }
     else { modeBadge.textContent = 'demo data'; }
     showScreen('dashboard');
     randomizeDeckColors();
