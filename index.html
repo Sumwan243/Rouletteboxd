@@ -339,37 +339,37 @@
   .reading-title{ font-size:clamp(24px,4vw,30px); margin-bottom:6px; }
 
   /* ---------- DASHBOARD ---------- */
-  #screen-dashboard{ max-width:760px; }
+  #screen-dashboard{ max-width:1040px; }
   .profile-strip{
     display:flex; align-items:center; justify-content:space-between;
-    gap:16px; margin-bottom:38px; flex-wrap:wrap;
+    gap:18px; margin-bottom:44px; flex-wrap:wrap;
   }
-  .profile-strip .who{ display:flex; align-items:baseline; gap:10px; }
-  .profile-strip h2{ font-size:26px; }
+  .profile-strip .who{ display:flex; align-items:baseline; gap:12px; }
+  .profile-strip h2{ font-size:32px; }
   .profile-strip .badge{
-    font-family:'IBM Plex Mono',monospace; font-size:11px; letter-spacing:.06em;
+    font-family:'IBM Plex Mono',monospace; font-size:11.5px; letter-spacing:.06em;
     color:var(--film-deep); background:#E4EBE1; border:1px solid #CBDAC5;
-    padding:3px 9px; border-radius:999px; text-transform:uppercase;
+    padding:4px 11px; border-radius:999px; text-transform:uppercase;
   }
-  .profile-strip .stats{ display:flex; gap:22px; font-family:'IBM Plex Mono',monospace; font-size:13px; color:var(--ink-soft); }
+  .profile-strip .stats{ display:flex; gap:26px; font-family:'IBM Plex Mono',monospace; font-size:14px; color:var(--ink-soft); }
   .profile-strip .stats b{ color:var(--ink); font-weight:500; }
   .profile-actions{ display:flex; align-items:center; gap:18px; margin-left:auto; }
   .pick-limit-label{
-    font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--ink-faint);
+    font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:var(--ink-faint);
     display:flex; align-items:center; gap:5px; white-space:nowrap;
   }
   .pick-limit-label select{
-    font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--ink-soft);
+    font-family:'IBM Plex Mono',monospace; font-size:12.5px; color:var(--ink-soft);
     background:var(--surface); border:1px solid var(--paper-line); border-radius:6px;
-    padding:2px 5px; cursor:pointer;
+    padding:3px 6px; cursor:pointer;
   }
   .switch-btn{
-    background:none; border:none; font-size:12px; color:var(--ink-faint);
+    background:none; border:none; font-size:12.5px; color:var(--ink-faint);
     text-decoration:underline; text-underline-offset:3px;
   }
 
   .cards{
-    display:grid; grid-template-columns:repeat(auto-fit, minmax(230px, 1fr)); gap:20px;
+    display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:24px;
   }
   @media (max-width:600px){ .cards{ grid-template-columns:1fr; } }
 
@@ -377,7 +377,8 @@
     background:var(--paper-deep);
     border:1px solid var(--paper-line);
     border-radius:var(--radius);
-    padding:28px 26px;
+    padding:36px 32px;
+    min-height:290px;
     position:relative;
     overflow:hidden;
     text-align:left;
@@ -387,25 +388,31 @@
     transition:transform .35s var(--ease), box-shadow .35s var(--ease);
   }
   .card:hover{ transform:translateY(-4px); box-shadow:0 20px 40px -24px rgba(43,38,32,.35); }
-  .card .icon{ width:34px; height:34px; margin-bottom:20px; position:relative; z-index:1; }
-  .card h3{ font-size:22px; margin-bottom:8px; position:relative; z-index:1; transition:color .35s var(--ease); }
-  .card p{ font-size:14px; color:var(--ink-soft); line-height:1.6; margin:0; position:relative; z-index:1; transition:color .35s var(--ease); }
+  .card .icon{ width:38px; height:38px; margin-bottom:24px; position:relative; z-index:1; }
+  .card h3{ font-size:25px; margin-bottom:10px; position:relative; z-index:1; transition:color .3s var(--ease); }
+  .card p{ font-size:15px; color:var(--ink-soft); line-height:1.62; margin:0; position:relative; z-index:1; transition:color .3s var(--ease); }
   /* Once the deck flourish is covering this text (see sizeDeckFlourish),
      switch to a light tone so it stays legible over the vivid colors
      instead of low-contrast ink-soft-on-orange. */
-  .card.deck-active h3{ color:var(--on-vivid); transition-delay:.08s; }
-  .card.deck-active p{ color:var(--on-vivid); transition-delay:.08s; }
+  .card.deck-active h3{ color:var(--on-vivid); transition-delay:.06s; }
+  .card.deck-active p{ color:var(--on-vivid); transition-delay:.06s; }
   .card .go{
     margin-top:auto;
-    padding-top:18px;
-    font-family:'IBM Plex Mono',monospace; font-size:12px;
+    padding-top:24px;
+    font-family:'IBM Plex Mono',monospace; font-size:12.5px;
     letter-spacing:.05em; color:var(--film-deep); display:flex; align-items:center; gap:6px;
     position:relative; z-index:1;
-    transition:color .3s var(--ease);
+    transition:color .28s var(--ease);
   }
-  .card.deck-active .go{ color:var(--on-vivid); transition-delay:.08s; }
+  .card.deck-active .go{ color:var(--on-vivid); transition-delay:.06s; }
   .card .go svg{ width:12px; height:12px; transition:transform .25s var(--ease); }
   .card:hover .go svg{ transform:translateX(4px); }
+
+  .dash-hint{
+    margin:26px auto 0; text-align:center;
+    font-family:'IBM Plex Mono',monospace; font-size:12px;
+    color:var(--ink-faint); letter-spacing:.02em;
+  }
 
   /* Deck-fan hover flourish: the card's own top zone acts as a glass —
      each color rises up from its bottom edge like liquid being poured
@@ -427,18 +434,19 @@
     border-radius:var(--radius) var(--radius) 0 0;
     transform-origin:center bottom;
     transform:scaleY(0);
-    transition:transform .4s cubic-bezier(.16, .84, .32, 1);
+    will-change:transform;
+    transition:transform .38s cubic-bezier(.22, 1, .36, 1), box-shadow .32s ease;
     box-shadow:0 -6px 14px -8px rgba(43,38,32,.25);
   }
-  .deck-card.d1{ background:var(--deck-1); z-index:1; height:35%; }
-  .deck-card.d2{ background:var(--deck-2); z-index:2; height:55%; }
-  .deck-card.d3{ background:var(--deck-3); z-index:3; height:78%; }
-  .deck-card.d4{ background:var(--mood);   z-index:4; height:100%; }
+  .deck-card.d1{ background:var(--deck-1); z-index:1; height:35%; transition-delay:.09s; }
+  .deck-card.d2{ background:var(--deck-2); z-index:2; height:55%; transition-delay:.06s; }
+  .deck-card.d3{ background:var(--deck-3); z-index:3; height:78%; transition-delay:.03s; }
+  .deck-card.d4{ background:var(--mood);   z-index:4; height:100%; transition-delay:0s; }
 
   .card.deck-active .deck-card.d1{ transform:scaleY(1); transition-delay:0s; }
   .card.deck-active .deck-card.d2{ transform:scaleY(1); transition-delay:.04s; }
-  .card.deck-active .deck-card.d3{ transform:scaleY(1); transition-delay:.09s; }
-  .card.deck-active .deck-card.d4{ transform:scaleY(1); transition-delay:.15s; box-shadow:0 10px 22px -8px rgba(43,38,32,.4); }
+  .card.deck-active .deck-card.d3{ transform:scaleY(1); transition-delay:.08s; }
+  .card.deck-active .deck-card.d4{ transform:scaleY(1); transition-delay:.12s; box-shadow:0 10px 22px -8px rgba(43,38,32,.4); }
   @media (prefers-reduced-motion: reduce){
     .deck-card{ transition:none !important; }
   }
@@ -846,6 +854,7 @@
       </div>
     </div>
 
+    <p class="dash-hint" id="dash-hint" hidden></p>
     <footer class="credit">built from your own taste</footer>
   </section>
 
@@ -1441,12 +1450,26 @@
     document.getElementById('stat-rated').textContent = state.ratings.length;
     document.getElementById('stat-watched').textContent = state.watched.length;
     const modeBadge = document.getElementById('dash-mode');
-    if(state.dataMode === 'export'){ modeBadge.textContent = 'from your export'; }
-    else if(state.dataMode === 'username'){
-      modeBadge.textContent = state.hasCache ? 'live watchlist + your saved export'
-        : 'live watchlist + recent activity (upload your export once for full history)';
+    const hintEl = document.getElementById('dash-hint');
+    if(state.dataMode === 'export'){
+      modeBadge.textContent = 'from your export';
+      if(hintEl){ hintEl.hidden = true; hintEl.textContent = ''; }
     }
-    else { modeBadge.textContent = 'demo data'; }
+    else if(state.dataMode === 'username'){
+      modeBadge.textContent = state.hasCache ? 'live + saved export' : 'live watchlist';
+      if(hintEl){
+        if(!state.hasCache){
+          hintEl.textContent = 'Showing recent activity. Upload your Letterboxd export once for full history.';
+          hintEl.hidden = false;
+        } else {
+          hintEl.hidden = true; hintEl.textContent = '';
+        }
+      }
+    }
+    else {
+      modeBadge.textContent = 'demo data';
+      if(hintEl){ hintEl.hidden = true; hintEl.textContent = ''; }
+    }
     showScreen('dashboard');
     randomizeDeckColors();
     requestAnimationFrame(sizeDeckFlourish);
@@ -1460,13 +1483,14 @@
      triggering without firing on accidental cursor sweeps across the screen. */
   function setupDeckHoverIntent(){
     document.querySelectorAll('.card').forEach(card => {
-      let timer = null;
+      let enterTimer = null, leaveTimer = null;
       card.addEventListener('mouseenter', () => {
-        timer = setTimeout(() => card.classList.add('deck-active'), 110);
+        clearTimeout(leaveTimer);
+        enterTimer = setTimeout(() => card.classList.add('deck-active'), 45);
       });
       card.addEventListener('mouseleave', () => {
-        clearTimeout(timer);
-        card.classList.remove('deck-active');
+        clearTimeout(enterTimer);
+        leaveTimer = setTimeout(() => card.classList.remove('deck-active'), 60);
       });
     });
   }
